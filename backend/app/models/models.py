@@ -181,3 +181,32 @@ class ProcessingTask(Base):
     checkpoint = Column(JSON, default=dict)  # Stores completed sub-stages & intermediate files
 
     job = relationship("Job", back_populates="processing_tasks")
+
+
+class GeoServerPublishedLayer(Base):
+    """Tracks every raster coverage and PostGIS vector feature layer dynamically stored in GeoServer."""
+
+    __tablename__ = "geoserver_layers"
+
+    id = Column(String, primary_key=True)
+    workspace = Column(String, nullable=False, index=True)
+    store_name = Column(String, nullable=False)
+    layer_name = Column(String, nullable=False, index=True)
+    qualified_name = Column(String, unique=True, nullable=False, index=True)
+    title = Column(String, nullable=True)
+    layer_type = Column(String, nullable=False, index=True)  # "raster" | "vector"
+    source_provider = Column(String, nullable=True, index=True)
+    collection = Column(String, nullable=True, index=True)
+    dataset_id = Column(String, ForeignKey("datasets.id", ondelete="SET NULL"), nullable=True)
+    asset_id = Column(String, ForeignKey("assets.id", ondelete="SET NULL"), nullable=True)
+    local_path = Column(Text, nullable=True)
+    postgis_table = Column(String, nullable=True)
+    crs = Column(String, nullable=True)
+    bbox = Column(JSON, nullable=True)
+    band_names = Column(JSON, default=list)
+    wms_url = Column(Text, nullable=False)
+    wfs_url = Column(Text, nullable=True)
+    wcs_url = Column(Text, nullable=True)
+    layer_metadata = Column(JSON, default=dict)
+    published_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+

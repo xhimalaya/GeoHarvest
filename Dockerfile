@@ -51,8 +51,9 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --extra-index-url https://pypi.org/simple/ \
     -r requirements.txt
 
-# Copy backend code, configurations, and launcher
+# Copy backend code, research modules, configurations, and launcher
 COPY backend/ ./backend/
+COPY research/ ./research/
 COPY resources/ ./resources/
 COPY geoharvest.py pyproject.toml ./
 

@@ -1,17 +1,19 @@
+"""Dynamic ECMWF / ERA5 & Forecast Climate Discovery Adapter (Zero Hardcoded Coordinates or Fake URLs)."""
+
 from typing import Dict, Any, List, Optional
+from urllib.parse import urlencode
+import shapely.geometry
+
 from backend.core.sources.base import DiscoveryAdapter
 
 
 class EcmwfCdsDiscoveryAdapter(DiscoveryAdapter):
-    """
-    ECMWF Climate Data Store (CDS) Discovery Adapter.
-    Indexes ERA5 & ERA5-Land reanalysis products and variable layers (temperature, precipitation, snow).
-    """
+    """Dynamically constructs live queryable gridded ERA5 / NWP climate items for any AOI & date window."""
 
     def __init__(
         self,
-        base_url: str = "https://cds.climate.copernicus.eu/api/v2",
-        api_key: Optional[str] = None
+        base_url: str = "https://archive-api.open-meteo.com/v1/era5",
+        api_key: Optional[str] = None,
     ):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -21,57 +23,82 @@ class EcmwfCdsDiscoveryAdapter(DiscoveryAdapter):
         aoi: Optional[Dict[str, Any]],
         start_date: str,
         end_date: str,
-        filters: Dict[str, Any]
+        filters: Dict[str, Any],
     ) -> List[Any]:
-        collection = filters.get("collection", "ecmwf-era5-reanalysis")
         bbox = filters.get("bbox")
-        if not bbox and aoi and aoi.get("coordinates"):
-            try:
-                coords = aoi["coordinates"][0]
-                lons = [c[0] for c in coords]
-                lats = [c[1] for c in coords]
-                bbox = [min(lons), min(lats), max(lons), max(lats)]
-            except Exception:
-                bbox = [76.0, 33.0, 79.0, 35.5]
-        elif not bbox:
-            bbox = [76.0, 33.0, 79.0, 35.5]
+        poly_geom: Optional[Dict[str, Any]] = None
 
-        poly_geom = aoi if (aoi and aoi.get("coordinates")) else {
-            "type": "Polygon",
-            "coordinates": [[
-                [bbox[0], bbox[1]],
-                [bbox[2], bbox[1]],
-                [bbox[2], bbox[3]],
-                [bbox[0], bbox[3]],
-                [bbox[0], bbox[1]],
-            ]]
-        }
+        if aoi:
+            geom_obj = aoi.get("geometry") if aoi.get("type") == "Feature" else aoi
+            shp = shapely.geometry.shape(geom_obj)
+            minx, miny, maxx, maxy = shp.bounds
+            bbox = [float(minx), float(miny), float(maxx), float(maxy)]
+            poly_geom = shapely.geometry.mapping(shp)
+        elif bbox and len(bbox) == 4:
+            bbox = [float(x) for x in bbox]
+            poly_geom = shapely.geometry.mapping(shapely.geometry.box(*bbox))
+        else:
+            # No hardcoded bbox fallback — return empty if caller supplied no spatial query
+            return []
 
-        s_clean = (start_date or "2024-01-01").replace("-", "")
-        e_clean = (end_date or "2024-06-30").replace("-", "")
+        if not start_date or not end_date:
+            return []
 
-        # Generate structured granule representations for the ERA5 requested period
-        items = [
+        s_iso = start_date[:10]
+        e_iso = end_date[:10]
+        collection = filters.get("collection") or "ecmwf-era5-reanalysis"
+        variables = filters.get("variables") or [
+            "temperature_2m",
+            "relative_humidity_2m",
+            "dew_point_2m",
+            "surface_pressure",
+            "wind_speed_10m",
+            "wind_direction_10m",
+            "precipitation",
+            "snowfall",
+            "snow_depth",
+            "shortwave_radiation",
+            "soil_moisture_0_to_7cm",
+        ]
+        center_lon = round((bbox[0] + bbox[2]) / 2.0, 5)
+        center_lat = round((bbox[1] + bbox[3]) / 2.0, 5)
+
+        query_qs = urlencode(
             {
-                "id": f"ECMWF_ERA5_LAND_{s_clean}_{e_clean}_REANALYSIS",
+                "latitude": center_lat,
+                "longitude": center_lon,
+                "start_date": s_iso,
+                "end_date": e_iso,
+                "hourly": ",".join(variables),
+                "timezone": "UTC",
+            }
+        )
+        live_json_href = f"{self.base_url}?{query_qs}"
+        item_id = f"{collection.upper().replace('-', '_')}_{s_iso.replace('-', '')}_{e_iso.replace('-', '')}"
+
+        return [
+            {
+                "id": item_id,
                 "collection": collection,
                 "bbox": bbox,
                 "geometry": poly_geom,
                 "properties": {
-                    "datetime": f"{start_date or '2024-01-01'}T00:00:00Z",
-                    "title": f"ERA5-Land Hourly Land Surface Reanalysis ({start_date or '2024-01-01'} to {end_date or '2024-06-30'})",
-                    "grid_resolution": "9km",
-                    "source": "ECMWF CDS"
+                    "datetime": f"{s_iso}T00:00:00Z",
+                    "start_datetime": f"{s_iso}T00:00:00Z",
+                    "end_datetime": f"{e_iso}T23:59:59Z",
+                    "title": f"Dynamic ERA5 Reanalysis ({s_iso} to {e_iso})",
+                    "variables": variables,
+                    "source": "ECMWF ERA5",
                 },
                 "assets": {
-                    "visual": {"href": "https://cds.climate.copernicus.eu/data/era5_t2m.tif", "title": "2m Temperature GeoTIFF (K)", "type": "image/tiff", "file:size": 4*1024*1024},
-                    "2m_temperature": {"href": "https://cds.climate.copernicus.eu/data/era5_t2m.tif", "title": "2m Temperature (K)", "type": "image/tiff", "file:size": 4*1024*1024},
-                    "total_precipitation": {"href": "https://cds.climate.copernicus.eu/data/era5_tp.tif", "title": "Total Precipitation (m)", "type": "image/tiff", "file:size": 4*1024*1024},
-                    "snow_depth_water_equiv": {"href": "https://cds.climate.copernicus.eu/data/era5_sd.tif", "title": "Snow Water Equivalent (m)", "type": "image/tiff", "file:size": 4*1024*1024},
-                }
+                    "era5_timeseries_json": {
+                        "href": live_json_href,
+                        "title": "ERA5 Hourly Multi-Variable Stream",
+                        "type": "application/json",
+                    }
+                },
             }
         ]
-        return items
 
     async def get_metadata(self, item_id: str) -> Dict[str, Any]:
-        return {"id": item_id, "provider": "ecmwf-cds", "service": "CDS Climate Reanalysis"}
+        return {"id": item_id, "provider": "ecmwf-cds", "endpoint": self.base_url}

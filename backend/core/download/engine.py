@@ -429,6 +429,19 @@ class DownloadEngine:
         bucket = parts[0].strip()
         key = (parts[1] if len(parts) > 1 else "").lstrip("/")
 
+        # Route non-CDSE public AWS Open Data S3 buckets (e.g. s3://copernicus-dem-30m/..., s3://sentinel-cogs/...)
+        # directly over anonymous HTTPS with Range resumption instead of sending them to CDSE Ceph.
+        if bucket.lower() != "eodata":
+            public_https_url = f"https://{bucket}.s3.amazonaws.com/{key}"
+            return await self.download_file(
+                url=public_https_url,
+                destination_path=destination_path,
+                expected_size=None,
+                expected_checksum=expected_checksum,
+                progress_callback=progress_callback,
+                cancellation_event=cancellation_event,
+            )
+
         downloaded_bytes = 0
         if part_path.exists():
             downloaded_bytes = part_path.stat().st_size

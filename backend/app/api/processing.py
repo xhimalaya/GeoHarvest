@@ -949,6 +949,27 @@ async def upload_custom_raster(file: UploadFile = File(...)):
         await file.close()
 
 
+async def _auto_publish_processed_raster(out_path: str, operation: str):
+    import anyio
+    from backend.app.dependencies.database import SessionLocal
+    from backend.core.geoserver.manager import geoserver_manager
+
+    def _pub():
+        s = SessionLocal()
+        try:
+            return geoserver_manager.try_auto_publish_raster(
+                raster_path=Path(out_path),
+                db=s,
+                collection=f"processed_{operation.lower()}",
+                source_provider="geoharvest_processing",
+                title=f"{operation} — {Path(out_path).stem}",
+            )
+        finally:
+            s.close()
+
+    return await anyio.to_thread.run_sync(_pub)
+
+
 @router.post("/clip")
 async def execute_direct_clip(req: DirectClipRequest):
     """Clips any raster by GeoJSON AOI polygon or bounding box [minX, minY, maxX, maxY]."""
@@ -986,6 +1007,7 @@ async def execute_direct_clip(req: DirectClipRequest):
             await GeoProcessExecutor.run_cpu_bound(RasterOps.build_cog, temp_clip, out_path)
             Path(temp_clip).unlink(missing_ok=True)
         meta = await GeoProcessExecutor.run_cpu_bound(RasterOps.validate_raster, out_path)
+        gs_pub = await _auto_publish_processed_raster(out_path, "CLIP")
         return {
             "status": "completed",
             "operation": "CLIP",
@@ -996,6 +1018,7 @@ async def execute_direct_clip(req: DirectClipRequest):
             "height": meta.get("height"),
             "band_count": meta.get("count"),
             "metadata": meta,
+            "geoserver": gs_pub,
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Clip failed: {str(e)}")
@@ -1033,6 +1056,7 @@ async def execute_band_stack(req: BandStackRequest):
             resampling_method=req.resampling_method,
         )
         meta = await GeoProcessExecutor.run_cpu_bound(RasterOps.validate_raster, final_path)
+        gs_pub = await _auto_publish_processed_raster(final_path, "BAND_STACK")
         return {
             "status": "completed",
             "operation": "BAND_STACK",
@@ -1044,6 +1068,7 @@ async def execute_band_stack(req: BandStackRequest):
             "height": meta.get("height"),
             "band_count": meta.get("count"),
             "metadata": meta,
+            "geoserver": gs_pub,
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Band stacking failed: {str(e)}")
@@ -1076,6 +1101,7 @@ async def execute_spectral_index(req: SpectralIndexRequest):
             custom_formula=req.custom_formula,
             to_cog=req.to_cog,
         )
+        gs_pub = await _auto_publish_processed_raster(out_path, f"INDEX_{req.index_type.upper()}")
         return {
             "status": "completed",
             "operation": f"INDEX_{req.index_type.upper()}",
@@ -1083,6 +1109,7 @@ async def execute_spectral_index(req: SpectralIndexRequest):
             "min_val": res.get("min"),
             "max_val": res.get("max"),
             "mean_val": res.get("mean"),
+            "geoserver": gs_pub,
             **res,
         }
     except Exception as e:
@@ -1112,12 +1139,14 @@ async def execute_terrain_analysis(req: TerrainAnalysisRequest):
             z_factor=req.z_factor,
             to_cog=req.to_cog,
         )
+        gs_pub = await _auto_publish_processed_raster(out_path, f"TERRAIN_{req.operation.upper()}")
         return {
             "status": "completed",
             "filename": Path(out_path).name,
             "min_val": res.get("min"),
             "max_val": res.get("max"),
             "mean_val": res.get("mean"),
+            "geoserver": gs_pub,
             **res,
         }
     except Exception as e:
@@ -1161,6 +1190,7 @@ async def execute_reproject_resample(req: ReprojectResampleRequest):
             await GeoProcessExecutor.run_cpu_bound(RasterOps.build_cog, temp_reproj, out_path)
             Path(temp_reproj).unlink(missing_ok=True)
         meta = await GeoProcessExecutor.run_cpu_bound(RasterOps.validate_raster, out_path)
+        gs_pub = await _auto_publish_processed_raster(out_path, "REPROJECT_COG")
         return {
             "status": "completed",
             "operation": "REPROJECT_COG",
@@ -1171,6 +1201,7 @@ async def execute_reproject_resample(req: ReprojectResampleRequest):
             "height": meta.get("height"),
             "band_count": meta.get("count"),
             "metadata": meta,
+            "geoserver": gs_pub,
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Reprojection failed: {str(e)}")

@@ -99,6 +99,8 @@ class CatalogEngine:
         downloaded_assets: Dict[str, Path],
         db: Session,
         stacked_metadata: Optional[Dict[str, Any]] = None,
+        provider_id: Optional[str] = None,
+        publish_to_geoserver: bool = True,
     ):
         """Creates STAC Item in the local catalog and registers deliverable assets in SQLite."""
         self._ensure_collection(collection_id)
@@ -168,6 +170,7 @@ class CatalogEngine:
         if not dataset:
             dataset = Dataset(
                 id=scene_id,
+                provider_id=provider_id,
                 collection=collection_id,
                 dataset_id=scene_id,
                 bbox=bbox,
@@ -223,6 +226,22 @@ class CatalogEngine:
                     asset_obj.band = band_csv
                 asset_obj.status = "processed" if is_stacked else "downloaded"
         db.commit()
+
+        # Automatically publish deliverable GeoTIFF/COG assets into GeoServer
+        if publish_to_geoserver:
+            from backend.core.geoserver.manager import geoserver_manager
+
+            for asset_key, file_path in downloaded_assets.items():
+                if file_path.exists() and file_path.suffix.lower() in (".tif", ".tiff"):
+                    geoserver_manager.try_auto_publish_raster(
+                        raster_path=file_path,
+                        db=db,
+                        collection=collection_id,
+                        dataset_id=dataset.id,
+                        asset_id=f"{dataset.id}_{asset_key}",
+                        source_provider=provider_id or dataset.provider_id,
+                        title=dataset.title or f"{collection_id} — {scene_id}",
+                    )
 
 
 catalog_engine = CatalogEngine()

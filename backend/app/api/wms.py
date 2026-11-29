@@ -19,8 +19,19 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from backend.app.dependencies.config import settings
+from backend.app.dependencies.database import SessionLocal
+from backend.app.models.models import GeoServerPublishedLayer
 from backend.core.aoi.engine import AOIEngine
 from backend.core.crs.engine import STRICT_OUTPUT_CRS, enforce_strict_epsg4326
+
+
+def _rewrite_internal_geoserver_url(url: str) -> str:
+    """Translate public host GeoServer URLs to internal Docker network URLs when running inside Compose."""
+    pub = (settings.geoserver_public_url or "").rstrip("/")
+    internal = (settings.geoserver_url or "").rstrip("/")
+    if pub and internal and pub != internal and url.startswith(pub):
+        return internal + url[len(pub):]
+    return url
 
 router = APIRouter(prefix="/api/wms", tags=["wms"])
 
@@ -535,7 +546,9 @@ async def proxy_wms_getmap(request: Request):
         "HEIGHT": str(height),
         "BBOX": bbox_str,
     })
-    getmap_url = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, urlencode(upstream_params), ""))
+    getmap_url = _rewrite_internal_geoserver_url(
+        urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, urlencode(upstream_params), ""))
+    )
 
     upstream_error = "Upstream WMS returned no map image."
     try:
@@ -600,8 +613,45 @@ async def proxy_wms_getmap(request: Request):
 
 @router.get("/presets")
 async def get_wms_presets():
-    """Returns curated global OGC WMS endpoints and their ready-to-use layers."""
+    """Returns live GeoServer layers stored by GeoHarvest followed by standard OGC WMS endpoints."""
     out = []
+    db = SessionLocal()
+    try:
+        gs_rows = (
+            db.query(GeoServerPublishedLayer)
+            .order_by(GeoServerPublishedLayer.published_at.desc())
+            .all()
+        )
+        if gs_rows:
+            ws = settings.geoserver_workspace
+            wms_base = f"{settings.geoserver_public_url.rstrip('/')}/{ws}/wms"
+            dyn_layers = [
+                WmsLayerSpec(
+                    name=r.qualified_name,
+                    title=f"[{r.layer_type.upper()}] {r.title or r.layer_name}",
+                    abstract=f"Source: {r.source_provider or 'GeoHarvest'} | Collection: {r.collection or '-'}",
+                    crs=list({r.crs or "EPSG:4326", "EPSG:4326", "EPSG:3857"}),
+                    bbox=r.bbox,
+                ).model_dump()
+                for r in gs_rows
+            ]
+            out.append(
+                {
+                    "id": "geoharvest-local-geoserver",
+                    "name": f"GeoHarvest GeoServer ({len(dyn_layers)} Stored Layers)",
+                    "provider": "Local GeoServer OGC Engine",
+                    "category": "Harvested & PostGIS Layers",
+                    "url": wms_base,
+                    "version": "1.1.1",
+                    "description": "Dynamically harvested satellite rasters, climate cubes, and PostGIS vector layers stored in GeoServer.",
+                    "default_layer": dyn_layers[0]["name"],
+                    "layers": dyn_layers,
+                    "default_layers": dyn_layers,
+                }
+            )
+    finally:
+        db.close()
+
     for p in CURATED_WMS_PRESETS:
         d = p.model_dump()
         d["default_layers"] = d["layers"]
@@ -634,7 +684,7 @@ async def fetch_wms_capabilities(req: WmsCapabilitiesRequest):
 
     detected = parse_wms_url_config(req.url)
     effective_version = req.version or detected["version"] or "1.3.0"
-    cap_url = _build_capabilities_url(req.url, effective_version)
+    cap_url = _rewrite_internal_geoserver_url(_build_capabilities_url(req.url, effective_version))
 
     xml_text = None
     cap_error = None
@@ -827,7 +877,9 @@ async def export_wms_to_geotiff(req: WmsExportRequest):
         params["SRS"] = crs
         params["BBOX"] = f"{minx},{miny},{maxx},{maxy}"
 
-    getmap_url = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, urlencode(params), ""))
+    getmap_url = _rewrite_internal_geoserver_url(
+        urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, urlencode(params), ""))
+    )
 
     content_bytes = None
     try:
@@ -903,6 +955,23 @@ async def export_wms_to_geotiff(req: WmsExportRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to convert WMS response to GeoTIFF: {str(e)}")
 
+    # Auto-publish exported GeoTIFF into GeoServer (unless exported from local GeoServer itself to avoid loop)
+    gs_pub = None
+    if settings.geoserver_public_url.rstrip("/") not in (req.url or "") and settings.geoserver_url.rstrip("/") not in (req.url or ""):
+        from backend.core.geoserver.manager import geoserver_manager
+
+        s = SessionLocal()
+        try:
+            gs_pub = geoserver_manager.try_auto_publish_raster(
+                raster_path=out_path,
+                db=s,
+                collection="wms_export",
+                source_provider="ogc_wms",
+                title=f"WMS Export — {target_layer}",
+            )
+        finally:
+            s.close()
+
     return {
         "status": "completed",
         "layer": target_layer,
@@ -919,5 +988,6 @@ async def export_wms_to_geotiff(req: WmsExportRequest):
         "dimensions": [img_w, img_h],
         "bands": count,
         "getmap_url": getmap_url,
+        "geoserver": gs_pub,
         "download_url": f"/api/storage/download?path={out_path.name}&root=downloads",
     }

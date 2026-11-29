@@ -64,9 +64,18 @@ def wait_for_db(max_retries: int = 15, retry_interval: float = 2.0):
 def init_db():
     wait_for_db()
     import backend.ai.models  # noqa: F401 — ensure AI conversation tables are registered on Base
+    from research.third_pole.models import ensure_postgis_and_research_schema
+
+    if engine.dialect.name == "postgresql":
+        with engine.begin() as conn:
+            conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis;"))
+
     Base.metadata.create_all(bind=engine)
-    # Seed default providers if not existing
+    ensure_postgis_and_research_schema(engine)
+    # Seed default STAC providers if not existing
     from backend.app.models.models import Provider
+    from backend.core.geoserver.manager import geoserver_manager
+
     db = SessionLocal()
     try:
         p1 = db.query(Provider).filter(Provider.provider_id == "aws-earthsearch").first()
@@ -90,6 +99,8 @@ def init_db():
                 authenticated=True
             ))
         db.commit()
+        if engine.dialect.name == "postgresql":
+            geoserver_manager.ensure_postgis_spatial_views(db)
     except Exception:
         db.rollback()
     finally:

@@ -16,6 +16,7 @@ class Settings(BaseSettings):
     base_dir: Path = Path(__file__).resolve().parent.parent.parent.parent
     data_dir: Path = base_dir / "data"
     downloads_dir: Path = data_dir / "downloads"
+    processed_dir: Path = data_dir / "processed"
     catalog_dir: Path = data_dir / "catalog"
     aois_dir: Path = data_dir / "aois"
     db_path: Path = data_dir / "geoharvest.db"
@@ -74,6 +75,36 @@ class Settings(BaseSettings):
     qdrant_api_key: Optional[str] = None
     mcp_server_port: int = 8099
 
+    # GeoServer OGC Publishing & Storage Configuration
+    geoserver_url: str = Field(
+        default="http://localhost:8080/geoserver",
+        validation_alias=AliasChoices("GEOSERVER_URL", "GEOHARVEST_GEOSERVER_URL"),
+    )
+    geoserver_public_url: str = Field(
+        default="http://localhost:8080/geoserver",
+        validation_alias=AliasChoices("GEOSERVER_PUBLIC_URL", "GEOHARVEST_GEOSERVER_PUBLIC_URL"),
+    )
+    geoserver_user: str = Field(
+        default="admin",
+        validation_alias=AliasChoices("GEOSERVER_ADMIN_USER", "GEOHARVEST_GEOSERVER_USER"),
+    )
+    geoserver_password: str = Field(
+        default="geoserver",
+        validation_alias=AliasChoices("GEOSERVER_ADMIN_PASSWORD", "GEOHARVEST_GEOSERVER_PASSWORD"),
+    )
+    geoserver_workspace: str = Field(
+        default="geoharvest",
+        validation_alias=AliasChoices("GEOSERVER_WORKSPACE", "GEOHARVEST_GEOSERVER_WORKSPACE"),
+    )
+    geoserver_postgis_store: str = Field(
+        default="postgis_store",
+        validation_alias=AliasChoices("GEOSERVER_POSTGIS_STORE", "GEOHARVEST_GEOSERVER_POSTGIS_STORE"),
+    )
+    geoserver_auto_publish: bool = Field(
+        default=True,
+        validation_alias=AliasChoices("GEOSERVER_AUTO_PUBLISH", "GEOHARVEST_GEOSERVER_AUTO_PUBLISH"),
+    )
+
     # Copernicus Data Space Ecosystem (CDSE) Credentials
     cdse_s3_access_key: Optional[str] = None
     cdse_s3_secret_key: Optional[str] = None
@@ -94,5 +125,6 @@ settings = Settings()
 # Ensure directories exist
 settings.data_dir.mkdir(parents=True, exist_ok=True)
 settings.downloads_dir.mkdir(parents=True, exist_ok=True)
+settings.processed_dir.mkdir(parents=True, exist_ok=True)
 settings.catalog_dir.mkdir(parents=True, exist_ok=True)
 settings.aois_dir.mkdir(parents=True, exist_ok=True)

@@ -44,7 +44,7 @@ class ExportRequest(BaseModel):
     date_end: Optional[str] = None
     cloud_cover: Optional[float] = None
     vis_mode: Optional[str] = "true_color"
-    destination_dir: Optional[str] = "/home/himalaya/Desktop/divakar/test/gee"
+    destination_dir: Optional[str] = None
     scale: Optional[float] = 30.0
     crs: Optional[str] = "EPSG:4326"
 
@@ -159,10 +159,16 @@ async def export_dataset(req: ExportRequest):
     Clips the Earth Engine dataset to the study area and streams or downloads a GeoTIFF to disk.
     Strictly saves outputs in EPSG:4326.
     """
+    from pathlib import Path
+    import anyio
+    from backend.app.dependencies.config import settings
+    from backend.app.dependencies.database import SessionLocal
     from backend.core.crs.engine import enforce_strict_epsg4326
+    from backend.core.geoserver.manager import geoserver_manager
 
     try:
         strict_crs = enforce_strict_epsg4326(req.crs, reject_invalid=True)
+        dest_dir = req.destination_dir or str(settings.downloads_dir / "earthengine")
         result = await ee_service.export_dataset(
             dataset_id=req.dataset_id,
             geometry=req.geometry,
@@ -171,10 +177,28 @@ async def export_dataset(req: ExportRequest):
             date_end=req.date_end,
             cloud_cover=req.cloud_cover,
             vis_mode=req.vis_mode or "true_color",
-            destination_dir=req.destination_dir,
+            destination_dir=dest_dir,
             scale=req.scale or 30.0,
             crs=strict_crs,
         )
+        out_file = result.get("output_path") or result.get("file_path")
+        if out_file and Path(out_file).exists():
+            def _pub():
+                s = SessionLocal()
+                try:
+                    return geoserver_manager.try_auto_publish_raster(
+                        raster_path=Path(out_file),
+                        db=s,
+                        collection=req.dataset_id.replace("/", "_"),
+                        source_provider="google-earthengine",
+                        title=f"EarthEngine — {req.dataset_id}",
+                    )
+                finally:
+                    s.close()
+
+            gs_info = await anyio.to_thread.run_sync(_pub)
+            if gs_info:
+                result["geoserver"] = gs_info
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
