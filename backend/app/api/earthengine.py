@@ -1,10 +1,13 @@
 from typing import Dict, Any, List, Optional
+from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
 
 from backend.core.earthengine.auth import ee_auth_manager
 from backend.core.earthengine.catalog import ee_catalog, EEDatasetSpec
 from backend.core.earthengine.service import ee_service
+from backend.app.dependencies.config import settings
+from backend.core.geoserver import geoserver_manager
 
 router = APIRouter(prefix="/api/earthengine", tags=["earthengine"])
 
@@ -159,12 +162,9 @@ async def export_dataset(req: ExportRequest):
     Clips the Earth Engine dataset to the study area and streams or downloads a GeoTIFF to disk.
     Strictly saves outputs in EPSG:4326.
     """
-    from pathlib import Path
     import anyio
-    from backend.app.dependencies.config import settings
     from backend.app.dependencies.database import SessionLocal
     from backend.core.crs.engine import enforce_strict_epsg4326
-    from backend.core.geoserver.manager import geoserver_manager
 
     try:
         strict_crs = enforce_strict_epsg4326(req.crs, reject_invalid=True)
@@ -181,13 +181,18 @@ async def export_dataset(req: ExportRequest):
             scale=req.scale or 30.0,
             crs=strict_crs,
         )
-        out_file = result.get("output_path") or result.get("file_path")
-        if out_file and Path(out_file).exists():
+        local_filepath = result.get("local_filepath") or result.get("output_path") or result.get("file_path")
+        if settings.geoserver_enabled and local_filepath:
+            try:
+                result["geoserver"] = await geoserver_manager.ingest(Path(local_filepath))
+            except Exception as geoserver_exc:
+                result["geoserver"] = {"published": False, "error": str(geoserver_exc)}
+        elif local_filepath and Path(local_filepath).exists():
             def _pub():
                 s = SessionLocal()
                 try:
                     return geoserver_manager.try_auto_publish_raster(
-                        raster_path=Path(out_file),
+                        raster_path=Path(local_filepath),
                         db=s,
                         collection=req.dataset_id.replace("/", "_"),
                         source_provider="google-earthengine",

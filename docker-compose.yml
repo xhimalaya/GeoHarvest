@@ -60,6 +60,14 @@ services:
       - GEOHARVEST_HOST=0.0.0.0
       - GEOHARVEST_PORT=9009
       - GEOHARVEST_HOST_HOME_PATH=${HOME:-/home/himalaya}
+      - GEOHARVEST_GEOSERVER_ENABLED=true
+      - GEOHARVEST_GEOSERVER_REST_URL=http://geoserver:8080/geoserver
+      - GEOHARVEST_GEOSERVER_PUBLIC_URL=http://localhost:${GEOSERVER_PORT:-8080}/geoserver
+      - GEOHARVEST_GEOSERVER_ADMIN_USER=${GEOSERVER_ADMIN_USER:-admin}
+      - GEOHARVEST_GEOSERVER_ADMIN_PASSWORD=${GEOSERVER_ADMIN_PASSWORD:-geoserver}
+      - GEOHARVEST_GEOSERVER_WORKSPACE=${GEOSERVER_WORKSPACE:-geoharvest}
+      - GEOHARVEST_GEOSERVER_DOWNLOADS_MOUNT=/opt/geoserver_data/downloads
+      - GEOHARVEST_GEOSERVER_EXTERNAL_MOUNT=/opt/geoserver_external
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.1-pro-preview}
       - GEOHARVEST_DATABASE_URL=postgresql+psycopg2://${POSTGRES_USER:-geouser}:${POSTGRES_PASSWORD:-geopass}@db:5432/${POSTGRES_DB:-geoharvest}
       - GEOHARVEST_POSTGRES_HOST=db
@@ -68,10 +76,8 @@ services:
       - GEOHARVEST_POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-geopass}
       - GEOHARVEST_POSTGRES_DB=${POSTGRES_DB:-geoharvest}
       - GEOHARVEST_GEOSERVER_URL=${GEOSERVER_INTERNAL_URL:-http://geoserver:8080/geoserver}
-      - GEOHARVEST_GEOSERVER_PUBLIC_URL=${GEOSERVER_PUBLIC_URL:-http://localhost:8080/geoserver}
       - GEOHARVEST_GEOSERVER_USER=${GEOSERVER_ADMIN_USER:-admin}
       - GEOHARVEST_GEOSERVER_PASSWORD=${GEOSERVER_ADMIN_PASSWORD:-geoserver}
-      - GEOHARVEST_GEOSERVER_WORKSPACE=${GEOSERVER_WORKSPACE:-geoharvest}
       - GEOHARVEST_GEOSERVER_AUTO_PUBLISH=${GEOSERVER_AUTO_PUBLISH:-true}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       - OLLAMA_MODEL=${OLLAMA_MODEL:-}
@@ -83,6 +89,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      geoserver:
+        condition: service_started
     volumes:
       # SATELLITE DOWNLOADS: saved directly into your local computer
       - ${LOCAL_DOWNLOADS_DIR:-./data/downloads}:/app/data/downloads
@@ -95,6 +103,8 @@ services:
       # BACKEND & RESEARCH MODULES
       - ./backend:/app/backend
       - ./research:/app/research
+      # GeoServer mirror for downloads directed to a custom folder
+      - ./data/geoserver_files:/app/data/geoserver_files
       # HOST HOME MOUNT: allows the in-app Directory Picker & ~/.cdsapirc discovery
       - ${HOME:-/home/himalaya}:/host_home:rw
 

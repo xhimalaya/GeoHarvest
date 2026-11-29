@@ -4,15 +4,18 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote, urlencode
+
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from backend.app.dependencies.config import settings
 from backend.app.dependencies.database import SessionLocal, get_db
 from backend.app.models.models import GeoServerPublishedLayer
 from backend.core.discovery.manager import discovery_manager
-from backend.core.geoserver.manager import geoserver_manager
+from backend.core.geoserver import geoserver_manager
 from backend.core.jobs.engine import job_engine
 from backend.core.sources.gridded_climate import (
     extract_bbox_and_geometry,
@@ -85,10 +88,24 @@ class DynamicMultiSourceHarvestRequest(BaseModel):
 @router.get("/status")
 async def get_geoserver_status(db: Session = Depends(get_db)) -> Dict[str, Any]:
     """Check live GeoServer connectivity, version, workspaces, and tracked layer count."""
-    status = await anyio.to_thread.run_sync(geoserver_manager.check_status_sync)
+    try:
+        base_status = await geoserver_manager.status()
+    except Exception as exc:
+        base_status = {
+            "enabled": settings.geoserver_enabled,
+            "available": False,
+            "wms_url": geoserver_manager.wms_url,
+            "version": "1.3.0",
+            "error": str(exc),
+        }
+    sync_status = await anyio.to_thread.run_sync(geoserver_manager.check_status_sync)
     tracked_count = db.query(GeoServerPublishedLayer).count()
-    status["tracked_layers_in_db"] = tracked_count
-    return status
+    return {
+        **sync_status,
+        **base_status,
+        "online": bool(sync_status.get("online") or base_status.get("available")),
+        "tracked_layers_in_db": tracked_count,
+    }
 
 
 @router.get("/layers")
@@ -97,41 +114,114 @@ async def list_published_layers(
     layer_type: Optional[str] = Query(default=None, description="raster or vector"),
     db: Session = Depends(get_db),
 ) -> Dict[str, Any]:
-    """List all dynamically published raster coverages and PostGIS vector layers in GeoServer."""
+    """List dynamically published raster coverages and PostGIS vector layers in GeoServer."""
     q = db.query(GeoServerPublishedLayer)
     if workspace:
         q = q.filter(GeoServerPublishedLayer.workspace == workspace)
     if layer_type:
         q = q.filter(GeoServerPublishedLayer.layer_type == layer_type)
     rows = q.order_by(GeoServerPublishedLayer.published_at.desc()).all()
+    if rows:
+        return {
+            "enabled": settings.geoserver_enabled,
+            "workspace": workspace or settings.geoserver_workspace,
+            "count": len(rows),
+            "layers": [
+                {
+                    "id": r.id,
+                    "workspace": r.workspace,
+                    "store_name": r.store_name,
+                    "layer_name": r.layer_name,
+                    "name": r.layer_name,
+                    "qualified_name": r.qualified_name,
+                    "title": r.title,
+                    "layer_type": r.layer_type,
+                    "source_provider": r.source_provider,
+                    "collection": r.collection,
+                    "dataset_id": r.dataset_id,
+                    "asset_id": r.asset_id,
+                    "local_path": r.local_path,
+                    "postgis_table": r.postgis_table,
+                    "crs": r.crs,
+                    "bbox": r.bbox,
+                    "band_names": r.band_names,
+                    "wms_url": r.wms_url,
+                    "wfs_url": r.wfs_url,
+                    "wcs_url": r.wcs_url,
+                    "published_at": r.published_at.isoformat() if r.published_at else None,
+                    "metadata": r.layer_metadata,
+                }
+                for r in rows
+            ],
+        }
+    if settings.geoserver_enabled:
+        try:
+            remote = await geoserver_manager.layers()
+            remote["count"] = len(remote.get("layers") or [])
+            return remote
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"GeoServer is unavailable: {exc}") from exc
+    return {"enabled": False, "workspace": workspace or settings.geoserver_workspace, "count": 0, "layers": []}
+
+
+@router.get("/wms-url")
+async def build_wms_url(
+    layer: str = Query(..., min_length=1, description="Published layer name, for example geoharvest:gh_scene_abc12345"),
+    bbox: str = Query(..., description="WMS 1.3.0 BBOX in the axis order for the selected CRS"),
+    width: int = Query(256, ge=1, le=4096),
+    height: int = Query(256, ge=1, le=4096),
+    crs: str = Query("EPSG:4326"),
+    format: str = Query("image/png"),
+    transparent: bool = Query(True),
+    styles: Optional[str] = Query(None, description="GeoServer style name or a [value:RGBA:...] color ramp"),
+    name: Optional[str] = Query(None, description="Optional layer title metadata, retained in the URL"),
+    args: Optional[str] = Query(None, description="Optional vendor metadata, retained in the URL"),
+):
+    bbox_values = bbox.split(",")
+    if len(bbox_values) != 4:
+        raise HTTPException(status_code=400, detail="BBOX must contain exactly four comma-separated numbers")
+    try:
+        [float(value) for value in bbox_values]
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="BBOX values must be numeric") from exc
+
+    style_name = styles or ""
+    if styles and styles.strip().startswith("["):
+        if not settings.geoserver_enabled:
+            raise HTTPException(status_code=503, detail="GeoServer is disabled")
+        try:
+            style_name = await geoserver_manager.ensure_color_ramp(styles)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=502, detail=f"GeoServer could not create the requested style: {exc}") from exc
+
+    params = [
+        ("SERVICE", "WMS"),
+        ("VERSION", "1.3.0"),
+        ("REQUEST", "GetMap"),
+        ("FORMAT", format),
+        ("TRANSPARENT", str(transparent).lower()),
+    ]
+    if name:
+        params.append(("name", name))
+    params.append(("layers", layer))
+    if args:
+        params.append(("ARGS", args))
+    params.extend([
+        ("STYLES", style_name),
+        ("PROJECTION", crs),
+        ("WIDTH", str(width)),
+        ("HEIGHT", str(height)),
+        ("CRS", crs),
+        ("BBOX", bbox),
+    ])
+    url = f"{geoserver_manager.wms_url}?{urlencode(params, quote_via=quote)}"
     return {
-        "count": len(rows),
-        "layers": [
-            {
-                "id": r.id,
-                "workspace": r.workspace,
-                "store_name": r.store_name,
-                "layer_name": r.layer_name,
-                "qualified_name": r.qualified_name,
-                "title": r.title,
-                "layer_type": r.layer_type,
-                "source_provider": r.source_provider,
-                "collection": r.collection,
-                "dataset_id": r.dataset_id,
-                "asset_id": r.asset_id,
-                "local_path": r.local_path,
-                "postgis_table": r.postgis_table,
-                "crs": r.crs,
-                "bbox": r.bbox,
-                "band_names": r.band_names,
-                "wms_url": r.wms_url,
-                "wfs_url": r.wfs_url,
-                "wcs_url": r.wcs_url,
-                "published_at": r.published_at.isoformat() if r.published_at else None,
-                "metadata": r.layer_metadata,
-            }
-            for r in rows
-        ],
+        "version": "1.3.0",
+        "layer": layer,
+        "wms_url": geoserver_manager.wms_url,
+        "get_map_url": url,
     }
 
 
@@ -251,7 +341,6 @@ async def harvest_multi_source_and_store_in_geoserver(
     climate_result: Optional[Dict[str, Any]] = None
     discovery_summary: List[Dict[str, Any]] = []
 
-    # 1. Dynamic Satellite / DEM / SAR Multi-Source Discovery & Job Enqueueing
     targets = req.targets or []
     for target in targets:
         scenes = await discovery_manager.search(
@@ -289,7 +378,6 @@ async def harvest_multi_source_and_store_in_geoserver(
                 }
             )
 
-    # 2. Optional Dynamic Gridded Meteorological / Reanalysis / Forecast Harvest -> COG + GeoServer
     if req.climate_variables:
         climate_result = await harvest_gridded_climate_to_cog(
             aoi=aoi_geom,
@@ -303,7 +391,6 @@ async def harvest_multi_source_and_store_in_geoserver(
             publish_to_geoserver=True,
         )
 
-    # 3. Sync PostGIS spatial views/tables to GeoServer if connected to PostgreSQL/PostGIS & GeoServer is online
     postgis_layers: List[Dict[str, Any]] = []
     if req.sync_postgis_layers and db.get_bind().dialect.name == "postgresql":
         def _sync_pg() -> List[Dict[str, Any]]:
