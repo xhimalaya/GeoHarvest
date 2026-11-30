@@ -10,6 +10,7 @@ import type {
   EcosystemInfo,
   LiveWeatherReport,
   StorageDestinationInfo,
+  GeoServerLayerItem,
 } from '../types'
 
 let latestWeatherRequestId = 0
@@ -99,6 +100,10 @@ export const useHarvestStore = defineStore('harvest', {
     satelliteImageryMode: 'selected' as 'selected' | 'all',
     satelliteImageryOpacity: 0.85,
     showFootprintOutlines: true,
+    showGeoServerCoverage: true,
+    geoServerCoverageOpacity: 0.85,
+    geoServerLayers: [] as GeoServerLayerItem[],
+    isLoadingGeoServerLayers: false,
     showBoundariesLabels: true,
     showGraticule: false,
     showHillshade: false,
@@ -156,6 +161,7 @@ export const useHarvestStore = defineStore('harvest', {
     // Google Earth Floating Drawers & Ambient Theme State
     isDiscoveryDrawerOpen: false,
     isScenesDrawerOpen: false,
+    isLayersDrawerOpen: false,
     is3dHorizonEnabled: true,
     activeBasemapLabel: 'Satellite imagery',
     ambientColor: {
@@ -1342,6 +1348,10 @@ export const useHarvestStore = defineStore('harvest', {
       this.isScenesDrawerOpen = typeof open === 'boolean' ? open : !this.isScenesDrawerOpen
     },
 
+    toggleLayersDrawer(open?: boolean) {
+      this.isLayersDrawerOpen = typeof open === 'boolean' ? open : !this.isLayersDrawerOpen
+    },
+
     triggerMapCommand(type: string, payload?: any) {
       this.mapCommand = { type, payload, timestamp: Date.now() }
     },
@@ -1433,6 +1443,19 @@ export const useHarvestStore = defineStore('harvest', {
       const l = this.activeWmsLayers.find((item) => item.id === id)
       if (l) {
         l.visible = !l.visible
+      }
+    },
+
+    async fetchGeoServerLayers() {
+      if (this.isLoadingGeoServerLayers) return
+      this.isLoadingGeoServerLayers = true
+      try {
+        const res = await api.getGeoServerLayers()
+        this.geoServerLayers = Array.isArray(res.layers) ? res.layers : []
+      } catch {
+        // Keep existing cached coverage footprints if GeoServer is temporarily unreachable
+      } finally {
+        this.isLoadingGeoServerLayers = false
       }
     },
   },

@@ -483,3 +483,27 @@ export interface MosaicClipResult {
   size_bytes?: number
   error?: string
 }
+
+export interface GeoServerLayerItem {
+  id?: string
+  name: string
+  layer_name?: string
+  qualified_name?: string
+  title?: string
+  layer_type?: string
+  source_provider?: string
+  collection?: string
+  local_path?: string
+  crs?: string
+  bbox?: number[] | null
+  wms_url?: string
+  href?: string
+}
+
+export interface GeoServerLayersResponse {
+  enabled: boolean
+  workspace: string
+  wms_url?: string
+  count: number
+  layers: GeoServerLayerItem[]
+}

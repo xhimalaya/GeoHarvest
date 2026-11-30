@@ -80,6 +80,8 @@ async def test_geoserver_ingest_resolves_actual_layer_name_and_skips_staging(tmp
     assert dl_res["layer"] == "geoharvest:S2A_43SCA_20261117_0_L2A"
     assert dl_res["store"].startswith("gh_s2a_43sca_20261117_0_l2a_")
     assert dl_res["server_path"] == "/opt/geoserver_data/downloads/Ladakh/S2A_43SCA_20261117_0_L2A.tif"
+    put_requests = [req for req in requests_seen if req[0] == "PUT"]
+    assert put_requests[-1][2] == "/opt/geoserver_data/downloads/Ladakh/S2A_43SCA_20261117_0_L2A.tif"
 
     # When coverages.json is unavailable, fallback uses the server_path filename stem
     # (which includes the mirror hash prefix for custom destinations).
@@ -373,3 +375,186 @@ def test_earthengine_export_publishes_local_filepath(client, tmp_path, monkeypat
     assert ingested == [exported_tif]
     assert body["geoserver"]["published"] is True
     assert body["geoserver"]["layer"] == "geoharvest:ee_s2_test"
+
+
+@pytest.mark.asyncio
+async def test_geoserver_ingest_retries_on_name_collision_and_reprojects_unreadable_crs(
+    tmp_path, fixtures_dir, monkeypatch
+):
+    from backend.app.dependencies.config import settings
+    from backend.core.geoserver import GeoServerManager
+
+    downloads_dir = tmp_path / "downloads"
+    external_dir = tmp_path / "geoserver_files"
+    downloads_dir.mkdir()
+    external_dir.mkdir()
+
+    monkeypatch.setattr(settings, "geoserver_enabled", True)
+    monkeypatch.setattr(settings, "geoserver_rest_url", "http://geoserver:8080/geoserver")
+    monkeypatch.setattr(settings, "geoserver_public_url", "http://localhost:8080/geoserver")
+    monkeypatch.setattr(settings, "geoserver_workspace", "geoharvest")
+    monkeypatch.setattr(settings, "downloads_dir", downloads_dir)
+    monkeypatch.setattr(settings, "geoserver_files_dir", external_dir)
+    monkeypatch.setattr(settings, "geoserver_downloads_mount", "/opt/geoserver_data/downloads")
+    monkeypatch.setattr(settings, "geoserver_external_mount", "/opt/geoserver_external")
+
+    colliding_tif = downloads_dir / "tile_b" / "nir.tif"
+    colliding_tif.parent.mkdir(parents=True)
+    colliding_tif.write_bytes(b"II*\x00dummy")
+
+    utm_src = fixtures_dir / "rasters" / "sample_raster_utm43n.tif"
+    exotic_tif = downloads_dir / "ease" / "red_2025Q4.tif"
+    exotic_tif.parent.mkdir(parents=True)
+    shutil.copy2(utm_src, exotic_tif)
+
+    puts_seen = []
+
+    class _FallbackClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def get(self, url, **kwargs):
+            if url.endswith("/workspaces/geoharvest.json"):
+                return httpx.Response(200, json={"workspace": {"name": "geoharvest"}})
+            if url.endswith("/coverages.json") and "gh_nir_" in url:
+                store = url.split("/coveragestores/")[1].split("/")[0]
+                return httpx.Response(200, json={"coverages": {"coverage": [{"name": store}]}})
+            if url.endswith("/coverages.json") and "gh_red_2025q4_" in url:
+                return httpx.Response(200, json={"coverages": {"coverage": [{"name": "red_2025Q4"}]}})
+            return httpx.Response(404)
+
+        async def delete(self, url, **kwargs):
+            return httpx.Response(200)
+
+        async def put(self, url, content=None, headers=None, **kwargs):
+            body = content.decode("utf-8") if content else ""
+            puts_seen.append((url, body))
+            if "gh_nir_" in url and "coverageName=" not in url:
+                return httpx.Response(500, text="Error auto-configuring coverage")
+            if "gh_red_2025q4_" in url and "/opt/geoserver_external/" not in body:
+                return httpx.Response(500, text="Could not acquire reader for coverage.")
+            return httpx.Response(201, text="<coverageStore/>")
+
+    manager = GeoServerManager()
+    monkeypatch.setattr(manager, "_client", lambda: _FallbackClient())
+
+    # 1. Colliding filename retries with unique coverageName=<store_name>
+    res_col = await manager.ingest(colliding_tif)
+    assert res_col["published"] is True
+    assert res_col["layer_name"] == res_col["store"]
+    assert any("coverageName=" in u for u, _ in puts_seen)
+
+    # 2. Unreadable CRS falls back to cached EPSG:4326 mirror under geoserver_external_mount
+    res_crs = await manager.ingest(exotic_tif)
+    assert res_crs["published"] is True
+    assert res_crs["server_path"].startswith("/opt/geoserver_external/")
+    mirrored_files = list(external_dir.glob("*_wgs84_red_2025Q4.tif"))
+    assert len(mirrored_files) == 1
+
+
+def test_needs_geoserver_reprojection_detects_ease_grid_and_unnamed_crs(tmp_path):
+    import numpy as np
+    import rasterio
+    from rasterio.crs import CRS
+    from rasterio.transform import from_origin
+    from backend.core.geoserver import GeoServerManager
+
+    data = np.ones((1, 8, 8), dtype=np.float32)
+
+    wgs84_tif = tmp_path / "wgs84.tif"
+    with rasterio.open(
+        wgs84_tif, "w", driver="GTiff", height=8, width=8, count=1, dtype="float32",
+        crs="EPSG:4326", transform=from_origin(77.0, 35.0, 0.01, 0.01),
+    ) as dst:
+        dst.write(data)
+    assert GeoServerManager._needs_geoserver_reprojection(wgs84_tif) is False
+
+    ease_tif = tmp_path / "ease6933.tif"
+    with rasterio.open(
+        ease_tif, "w", driver="GTiff", height=8, width=8, count=1, dtype="float32",
+        crs="EPSG:6933", transform=from_origin(7000000.0, 4400000.0, 320.0, 320.0),
+    ) as dst:
+        dst.write(data)
+    assert GeoServerManager._needs_geoserver_reprojection(ease_tif) is True
+
+    modis_sinu_tif = tmp_path / "modis_sinu.tif"
+    modis_crs = CRS.from_proj4("+proj=sinu +lon_0=0 +x_0=0 +y_0=0 +R=6371007.181 +units=m +no_defs")
+    with rasterio.open(
+        modis_sinu_tif, "w", driver="GTiff", height=8, width=8, count=1, dtype="float32",
+        crs=modis_crs, transform=from_origin(7000000.0, 4000000.0, 500.0, 500.0),
+    ) as dst:
+        dst.write(data)
+    assert GeoServerManager._needs_geoserver_reprojection(modis_sinu_tif) is True
+
+
+@pytest.mark.asyncio
+async def test_geoserver_layers_enriches_bboxes_from_wms_capabilities(monkeypatch):
+    from backend.app.dependencies.config import settings
+    from backend.core.geoserver import GeoServerManager
+
+    monkeypatch.setattr(settings, "geoserver_enabled", True)
+    monkeypatch.setattr(settings, "geoserver_rest_url", "http://geoserver:8080/geoserver")
+    monkeypatch.setattr(settings, "geoserver_public_url", "http://localhost:8080/geoserver")
+    monkeypatch.setattr(settings, "geoserver_workspace", "geoharvest")
+
+    caps_xml = b"""<?xml version="1.0" encoding="UTF-8"?>
+    <WMS_Capabilities version="1.3.0" xmlns="http://www.opengis.net/wms">
+      <Capability>
+        <Layer>
+          <Layer queryable="1">
+            <Name>geoharvest:Copernicus_DSM_COG_10_N34_00_E077_00_DEM</Name>
+            <Title>Copernicus_DSM_COG_10_N34_00_E077_00_DEM</Title>
+            <EX_GeographicBoundingBox>
+              <westBoundLongitude>77.0</westBoundLongitude>
+              <eastBoundLongitude>78.0</eastBoundLongitude>
+              <southBoundLatitude>34.0</southBoundLatitude>
+              <northBoundLatitude>35.0</northBoundLatitude>
+            </EX_GeographicBoundingBox>
+          </Layer>
+        </Layer>
+      </Capability>
+    </WMS_Capabilities>"""
+
+    class _LayersClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def get(self, url, params=None, **kwargs):
+            req = httpx.Request("GET", url)
+            if url.endswith("/workspaces.json"):
+                return httpx.Response(200, request=req, json={"workspaces": {"workspace": [{"name": "geoharvest"}]}})
+            if url.endswith("/layers.json"):
+                return httpx.Response(
+                    200,
+                    request=req,
+                    json={
+                        "layers": {
+                            "layer": [
+                                {
+                                    "name": "Copernicus_DSM_COG_10_N34_00_E077_00_DEM",
+                                    "href": "http://geoserver:8080/geoserver/rest/workspaces/geoharvest/layers/dem.json",
+                                }
+                            ]
+                        }
+                    },
+                )
+            if url.endswith("/wms"):
+                return httpx.Response(200, request=req, content=caps_xml)
+            return httpx.Response(404, request=req)
+
+    manager = GeoServerManager()
+    monkeypatch.setattr(manager, "_client", lambda: _LayersClient())
+    res = await manager.layers()
+    assert res["enabled"] is True
+    assert len(res["layers"]) == 1
+    assert res["layers"][0]["qualified_name"] == "geoharvest:Copernicus_DSM_COG_10_N34_00_E077_00_DEM"
+    assert res["layers"][0]["bbox"] == [77.0, 34.0, 78.0, 35.0]
+
+
+

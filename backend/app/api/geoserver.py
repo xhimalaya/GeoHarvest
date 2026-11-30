@@ -121,47 +121,74 @@ async def list_published_layers(
     if layer_type:
         q = q.filter(GeoServerPublishedLayer.layer_type == layer_type)
     rows = q.order_by(GeoServerPublishedLayer.published_at.desc()).all()
-    if rows:
-        return {
-            "enabled": settings.geoserver_enabled,
-            "workspace": workspace or settings.geoserver_workspace,
-            "count": len(rows),
-            "layers": [
-                {
-                    "id": r.id,
-                    "workspace": r.workspace,
-                    "store_name": r.store_name,
-                    "layer_name": r.layer_name,
-                    "name": r.layer_name,
-                    "qualified_name": r.qualified_name,
-                    "title": r.title,
-                    "layer_type": r.layer_type,
-                    "source_provider": r.source_provider,
-                    "collection": r.collection,
-                    "dataset_id": r.dataset_id,
-                    "asset_id": r.asset_id,
-                    "local_path": r.local_path,
-                    "postgis_table": r.postgis_table,
-                    "crs": r.crs,
-                    "bbox": r.bbox,
-                    "band_names": r.band_names,
-                    "wms_url": r.wms_url,
-                    "wfs_url": r.wfs_url,
-                    "wcs_url": r.wcs_url,
-                    "published_at": r.published_at.isoformat() if r.published_at else None,
-                    "metadata": r.layer_metadata,
-                }
-                for r in rows
-            ],
+    merged_by_qname: Dict[str, Dict[str, Any]] = {}
+    ordered_layers: List[Dict[str, Any]] = []
+    for r in rows:
+        item = {
+            "id": r.id,
+            "workspace": r.workspace,
+            "store_name": r.store_name,
+            "layer_name": r.layer_name,
+            "name": r.layer_name,
+            "qualified_name": r.qualified_name,
+            "title": r.title,
+            "layer_type": r.layer_type,
+            "source_provider": r.source_provider,
+            "collection": r.collection,
+            "dataset_id": r.dataset_id,
+            "asset_id": r.asset_id,
+            "local_path": r.local_path,
+            "postgis_table": r.postgis_table,
+            "crs": r.crs,
+            "bbox": r.bbox,
+            "band_names": r.band_names,
+            "wms_url": r.wms_url,
+            "wfs_url": r.wfs_url,
+            "wcs_url": r.wcs_url,
+            "published_at": r.published_at.isoformat() if r.published_at else None,
+            "metadata": r.layer_metadata,
         }
-    if settings.geoserver_enabled:
+        merged_by_qname[r.qualified_name] = item
+        ordered_layers.append(item)
+
+    if settings.geoserver_enabled and (not layer_type or layer_type == "raster"):
         try:
             remote = await geoserver_manager.layers()
-            remote["count"] = len(remote.get("layers") or [])
-            return remote
+            for rl in remote.get("layers") or []:
+                qname = rl.get("qualified_name") or f"{remote.get('workspace', settings.geoserver_workspace)}:{rl.get('name', '')}"
+                if qname in merged_by_qname:
+                    if not merged_by_qname[qname].get("bbox") and rl.get("bbox"):
+                        merged_by_qname[qname]["bbox"] = rl["bbox"]
+                else:
+                    if workspace and remote.get("workspace") != workspace:
+                        continue
+                    merged_by_qname[qname] = rl
+                    ordered_layers.append(rl)
+            return {
+                "enabled": True,
+                "workspace": workspace or remote.get("workspace") or settings.geoserver_workspace,
+                "wms_url": remote.get("wms_url") or geoserver_manager.wms_url,
+                "count": len(ordered_layers),
+                "layers": ordered_layers,
+            }
         except Exception as exc:
+            if ordered_layers:
+                return {
+                    "enabled": settings.geoserver_enabled,
+                    "workspace": workspace or settings.geoserver_workspace,
+                    "wms_url": geoserver_manager.wms_url,
+                    "count": len(ordered_layers),
+                    "layers": ordered_layers,
+                }
             raise HTTPException(status_code=502, detail=f"GeoServer is unavailable: {exc}") from exc
-    return {"enabled": False, "workspace": workspace or settings.geoserver_workspace, "count": 0, "layers": []}
+
+    return {
+        "enabled": settings.geoserver_enabled,
+        "workspace": workspace or settings.geoserver_workspace,
+        "wms_url": geoserver_manager.wms_url,
+        "count": len(ordered_layers),
+        "layers": ordered_layers,
+    }
 
 
 @router.get("/wms-url")

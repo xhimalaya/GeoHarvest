@@ -586,3 +586,66 @@ textarea:focus,
   border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow: 0 24px 56px rgba(0, 0, 0, 0.62);
 }
+
+/* Small Left Icon Sidebar (ambient frosted glass rail housing all map tool icons) */
+.gh-earth-sidebar {
+  background-color: rgba(10, 17, 20, 0.62);
+  background-image: linear-gradient(
+    180deg,
+    rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.24) 0%,
+    rgba(10, 17, 20, 0.72) 50%,
+    rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.26) 100%
+  );
+  backdrop-filter: blur(20px) saturate(165%);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  border-right: 1px solid rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.36);
+  box-shadow: 2px 0 16px rgba(0, 0, 0, 0.28);
+  transition: background-image 550ms ease, border-color 550ms ease;
+}
+
+.gh-sidebar-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  color: rgba(232, 242, 240, 0.82);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 160ms ease;
+  flex-shrink: 0;
+}
+
+.gh-sidebar-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+.gh-sidebar-icon-btn-active {
+  background: rgba(45, 212, 191, 0.18) !important;
+  border-color: rgba(45, 212, 191, 0.75) !important;
+  color: #2dd4bf !important;
+  box-shadow: 0 0 12px rgba(45, 212, 191, 0.22);
+}
+
+.gh-sidebar-icon-btn-danger {
+  color: rgba(253, 164, 175, 0.9);
+}
+
+.gh-sidebar-icon-btn-danger:hover {
+  background: rgba(244, 63, 94, 0.2);
+  border-color: rgba(244, 63, 94, 0.55);
+  color: #fecdd3;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}

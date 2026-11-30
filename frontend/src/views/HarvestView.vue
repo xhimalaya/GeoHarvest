@@ -9,11 +9,21 @@
       @change="handleFileUpload"
     />
 
-    <!-- FLOATING LEFT DRAWER: Discovery & Satellite Catalogue Panel (348px) -->
-    <div
-      v-if="isLeftPanelOpen"
-      class="absolute top-[120px] bottom-[42px] left-[68px] w-[348px] max-w-[calc(100vw-5.5rem)] rounded-[14px] gh-surface-primary border gh-border gh-shadow-dialog flex flex-col z-20 transition-all overflow-hidden"
-    >
+    <!-- FULL-BLEED MAP WORKSPACE WITH NON-OVERLAPPING DOCKED PANELS & COMPACT LEFT ICON SIDEBAR -->
+    <div class="flex-1 flex flex-col h-full w-full overflow-hidden relative">
+      <MapView
+        class="h-full w-full"
+        :is-left-panel-open="isLeftPanelOpen"
+        :is-right-panel-open="isRightPanelOpen"
+        :full-bleed-overlay="true"
+        :show-icon-sidebar="true"
+      >
+        <!-- DOCKED LEFT DRAWER: Discovery & Satellite Catalogue Panel -->
+        <template #left-drawer>
+          <div
+            v-if="isLeftPanelOpen"
+            class="flex-1 min-h-0 rounded-[14px] gh-surface-primary border gh-border gh-shadow-dialog flex flex-col overflow-hidden pointer-events-auto"
+          >
       <!-- Panel Header -->
       <div class="h-11 px-4 border-b gh-divider flex items-center justify-between shrink-0">
         <div class="flex items-center space-x-2 min-w-0">
@@ -86,25 +96,25 @@
               <button
                 type="button"
                 @click="harvestStore.triggerMapCommand('Box')"
-                class="py-1.5 px-2 rounded-[6px] gh-btn-secondary text-[12.5px] flex items-center justify-center space-x-1 cursor-pointer"
+                class="py-1.5 px-1.5 rounded-[6px] gh-btn-secondary text-[12px] whitespace-nowrap flex items-center justify-center space-x-1 cursor-pointer"
               >
-                <Square class="w-3.5 h-3.5 gh-text-secondary" />
+                <Square class="w-3.5 h-3.5 shrink-0 gh-text-secondary" />
                 <span>Draw Box</span>
               </button>
               <button
                 type="button"
                 @click="harvestStore.triggerMapCommand('Polygon')"
-                class="py-1.5 px-2 rounded-[6px] gh-btn-secondary text-[12.5px] flex items-center justify-center space-x-1 cursor-pointer"
+                class="py-1.5 px-1.5 rounded-[6px] gh-btn-secondary text-[12px] whitespace-nowrap flex items-center justify-center space-x-1 cursor-pointer"
               >
-                <Pentagon class="w-3.5 h-3.5 gh-text-secondary" />
+                <Pentagon class="w-3.5 h-3.5 shrink-0 gh-text-secondary" />
                 <span>Polygon</span>
               </button>
               <button
                 type="button"
                 @click="harvestStore.loadLadakhSample()"
-                class="py-1.5 px-2 rounded-[6px] gh-btn-secondary text-[12.5px] flex items-center justify-center space-x-1 cursor-pointer"
+                class="py-1.5 px-1.5 rounded-[6px] gh-btn-secondary text-[12px] whitespace-nowrap flex items-center justify-center space-x-1 cursor-pointer"
               >
-                <Mountain class="w-3.5 h-3.5 gh-text-secondary" />
+                <Mountain class="w-3.5 h-3.5 shrink-0 gh-text-secondary" />
                 <span>Ladakh</span>
               </button>
             </div>
@@ -672,18 +682,15 @@
           </section>
         </template>
       </div>
-    </div>
+          </div>
+        </template>
 
-    <!-- FULL-BLEED CENTRE: Google Earth Map Workspace -->
-    <div class="flex-1 flex flex-col h-full w-full overflow-hidden relative">
-      <MapView class="h-full w-full" :is-left-panel-open="isLeftPanelOpen" />
-    </div>
-
-    <!-- FLOATING RIGHT DRAWER: Scenes & Download Controls Panel (336px) -->
-    <div
-      v-if="isRightPanelOpen"
-      class="absolute top-[68px] bottom-[90px] right-4 w-[336px] max-w-[calc(100vw-2rem)] rounded-[14px] gh-surface-primary border gh-border gh-shadow-dialog flex flex-col z-20 transition-all overflow-hidden"
-    >
+        <!-- DOCKED RIGHT DRAWER: Scenes & Download Controls Panel -->
+        <template #right-drawer>
+          <div
+            v-if="isRightPanelOpen"
+            class="flex-1 min-h-[205px] rounded-[14px] gh-surface-primary border gh-border gh-shadow-dialog flex flex-col overflow-hidden pointer-events-auto"
+          >
       <!-- Panel Header -->
       <div class="h-11 px-3.5 border-b gh-divider flex items-center justify-between shrink-0">
         <div class="flex items-center space-x-2 min-w-0">
@@ -1052,6 +1059,9 @@
           </div>
         </div>
       </template>
+          </div>
+        </template>
+      </MapView>
     </div>
 
     <!-- Modals -->

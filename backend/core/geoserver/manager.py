@@ -15,13 +15,14 @@ import math
 import re
 import shutil
 import uuid
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 from urllib.parse import quote, urlparse
 
 import httpx
 import rasterio
-from rasterio.warp import transform_bounds
+from rasterio.warp import Resampling, calculate_default_transform, reproject, transform_bounds
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
@@ -93,6 +94,8 @@ class GeoServerManager:
         self._ws_override = default_workspace
         self._workspace_lock = asyncio.Lock()
         self._style_lock = asyncio.Lock()
+        self._claim_lock = asyncio.Lock()
+        self._claimed_coverages: set[str] = set()
 
     @property
     def rest_url(self) -> str:
@@ -817,8 +820,26 @@ class GeoServerManager:
 
     async def _ensure_workspace(self, client: httpx.AsyncClient) -> None:
         workspace = quote(settings.geoserver_workspace, safe="")
-        url = f"{self.rest_url}/rest/workspaces/{workspace}.json"
         async with self._workspace_lock:
+            list_resp = await client.get(f"{self.rest_url}/rest/workspaces.json")
+            if list_resp.status_code == 200:
+                try:
+                    ws_items = (list_resp.json().get("workspaces") or {}).get("workspace") or []
+                except ValueError:
+                    ws_items = []
+                if isinstance(ws_items, dict):
+                    ws_items = [ws_items]
+                if any(isinstance(w, dict) and w.get("name") == settings.geoserver_workspace for w in ws_items):
+                    return
+                created = await client.post(
+                    f"{self.rest_url}/rest/workspaces",
+                    json={"workspace": {"name": settings.geoserver_workspace}},
+                )
+                if created.status_code not in (201, 409):
+                    created.raise_for_status()
+                return
+
+            url = f"{self.rest_url}/rest/workspaces/{workspace}.json"
             response = await client.get(url)
             if response.status_code == 200:
                 return
@@ -830,6 +851,52 @@ class GeoServerManager:
             )
             if created.status_code not in (201, 409):
                 created.raise_for_status()
+
+    async def _list_workspace_coverages(self, client: httpx.AsyncClient, workspace: str) -> set[str]:
+        resp = await client.get(f"{self.rest_url}/rest/workspaces/{workspace}/coverages.json")
+        if resp.status_code != 200:
+            return set()
+        try:
+            items = (resp.json().get("coverages") or {}).get("coverage") or []
+        except ValueError:
+            return set()
+        if isinstance(items, dict):
+            items = [items]
+        return {str(item["name"]) for item in items if isinstance(item, dict) and item.get("name")}
+
+    async def _list_workspace_coverage_stores(self, client: httpx.AsyncClient, workspace: str) -> set[str]:
+        resp = await client.get(f"{self.rest_url}/rest/workspaces/{workspace}/coveragestores.json")
+        if resp.status_code != 200:
+            return set()
+        try:
+            items = (resp.json().get("coverageStores") or {}).get("coverageStore") or []
+        except ValueError:
+            return set()
+        if isinstance(items, dict):
+            items = [items]
+        return {str(item["name"]) for item in items if isinstance(item, dict) and item.get("name")}
+
+    @staticmethod
+    def _needs_geoserver_reprojection(source: Path) -> bool:
+        """Detect projections that GeoServer/WMS cannot read or advertise cleanly without EPSG reprojection."""
+        try:
+            with rasterio.open(source) as src:
+                crs = src.crs
+                if crs is None:
+                    return False
+                epsg = crs.to_epsg()
+                # Unnamed/custom projections without an EPSG code (e.g. MODIS Sinusoidal)
+                # cause GeoServer WMS GetCapabilities to fail with "Value of attribute CRS was set to null".
+                if epsg is None:
+                    return True
+                if epsg in {6931, 6932, 6933, 3410}:
+                    return True
+                wkt_lower = crs.to_wkt().lower()
+                if "cylindrical equal area" in wkt_lower or "cylindrical_equal_area" in wkt_lower:
+                    return True
+        except Exception:
+            return False
+        return False
 
     async def _resolve_store_layer_name(
         self,
@@ -858,6 +925,62 @@ class GeoServerManager:
                     return str(item["name"])
         return fallback_name
 
+    def _reproject_for_geoserver(self, source: Path) -> str:
+        """Create/reuse a WGS-84 (EPSG:4326) GeoTIFF mirror for CRS projections unsupported by GeoTools."""
+        source = source.resolve()
+        settings.geoserver_files_dir.mkdir(parents=True, exist_ok=True)
+        digest = hashlib.sha256(str(source).encode("utf-8")).hexdigest()[:12]
+        target_name = f"{digest}_wgs84_{source.name}"
+        target = settings.geoserver_files_dir.resolve() / target_name
+        source_stat = source.stat()
+        if (
+            target.exists()
+            and target.stat().st_size > 0
+            and target.stat().st_mtime_ns >= source_stat.st_mtime_ns
+        ):
+            return f"{settings.geoserver_external_mount.rstrip('/')}/{target_name}"
+
+        temporary = target.with_name(f".{target_name}.{uuid.uuid4().hex}.tmp")
+        try:
+            with rasterio.open(source) as src:
+                if src.crs is None:
+                    raise ValueError(f"Raster has no CRS metadata: {source.name}")
+                dst_crs = "EPSG:4326"
+                transform, width, height = calculate_default_transform(
+                    src.crs, dst_crs, src.width, src.height, *src.bounds
+                )
+                profile = src.profile.copy()
+                for key in ("blockxsize", "blockysize", "tiled"):
+                    profile.pop(key, None)
+                profile.update(
+                    driver="GTiff",
+                    crs=dst_crs,
+                    transform=transform,
+                    width=width,
+                    height=height,
+                    compress="deflate",
+                )
+                if width >= 256 and height >= 256:
+                    profile.update(tiled=True, blockxsize=256, blockysize=256)
+                is_float = any(str(dt).startswith("float") for dt in src.dtypes)
+                resampling = Resampling.bilinear if is_float else Resampling.nearest
+                with rasterio.open(temporary, "w", **profile) as dst:
+                    for band_idx in range(1, src.count + 1):
+                        reproject(
+                            source=rasterio.band(src, band_idx),
+                            destination=rasterio.band(dst, band_idx),
+                            src_transform=src.transform,
+                            src_crs=src.crs,
+                            dst_transform=transform,
+                            dst_crs=dst_crs,
+                            resampling=resampling,
+                        )
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+        return f"{settings.geoserver_external_mount.rstrip('/')}/{target_name}"
+
     async def ingest(self, path: Path) -> Dict[str, Any]:
         """Store any completed download in GeoServer-visible storage and publish GeoTIFFs."""
         source = Path(path).expanduser().resolve()
@@ -883,26 +1006,107 @@ class GeoServerManager:
         digest = hashlib.sha1(relative_identity.encode("utf-8")).hexdigest()[:8]
         store_name = f"gh_{self._safe_name(source.stem)}_{digest}"
         workspace = quote(settings.geoserver_workspace, safe="")
-        endpoint = (
+        store_base = (
             f"{self.rest_url}/rest/workspaces/{workspace}/coveragestores/"
-            f"{quote(store_name, safe='')}/external.geotiff"
-            "?configure=all&recalculate=nativebbox,latlonbbox"
+            f"{quote(store_name, safe='')}"
+        )
+        endpoint = f"{store_base}/external.geotiff?configure=all&recalculate=nativebbox,latlonbbox"
+        unique_endpoint = (
+            f"{store_base}/external.geotiff"
+            f"?configure=first&coverageName={quote(store_name, safe='')}&recalculate=nativebbox,latlonbbox"
         )
 
         async with self._client() as client:
             await self._ensure_workspace(client)
+            publish_path = server_path
+            if await asyncio.to_thread(self._needs_geoserver_reprojection, source):
+                publish_path = await asyncio.to_thread(self._reproject_for_geoserver, source)
+                result["server_path"] = publish_path
+
+            # Proactively choose a non-colliding coverage name BEFORE PUT so GeoServer never logs 500s
+            default_coverage_name = Path(publish_path).stem
+            async with self._claim_lock:
+                existing_stores = await self._list_workspace_coverage_stores(client, workspace)
+                existing_coverages = await self._list_workspace_coverages(client, workspace)
+                if store_name in existing_stores:
+                    existing_cov = await self._resolve_store_layer_name(client, workspace, store_name, "")
+                    if existing_cov:
+                        self._claimed_coverages.add(existing_cov)
+                        target_endpoint = (
+                            f"{store_base}/external.geotiff"
+                            f"?configure=first&coverageName={quote(existing_cov, safe='')}"
+                            "&recalculate=nativebbox,latlonbbox"
+                        )
+                    elif (
+                        default_coverage_name in existing_coverages
+                        or default_coverage_name in self._claimed_coverages
+                    ):
+                        self._claimed_coverages.add(store_name)
+                        target_endpoint = unique_endpoint
+                    else:
+                        self._claimed_coverages.add(default_coverage_name)
+                        target_endpoint = endpoint
+                elif (
+                    default_coverage_name in existing_coverages
+                    or default_coverage_name in self._claimed_coverages
+                ):
+                    self._claimed_coverages.add(store_name)
+                    target_endpoint = unique_endpoint
+                else:
+                    self._claimed_coverages.add(default_coverage_name)
+                    target_endpoint = endpoint
+
             response = await client.put(
-                endpoint,
-                content=server_path.encode("utf-8"),
+                target_endpoint,
+                content=publish_path.encode("utf-8"),
                 headers={"Content-Type": "text/plain"},
             )
+
+            # Fallback 1: Same filename in another folder collides on auto-configured layer name
+            if (
+                response.status_code not in (200, 201)
+                and "Error auto-configuring coverage" in response.text
+            ):
+                response = await client.put(
+                    unique_endpoint,
+                    content=publish_path.encode("utf-8"),
+                    headers={"Content-Type": "text/plain"},
+                )
+
+            # Fallback 2: GeoTools could not read another exotic CRS not in the proactive allowlist
+            if (
+                response.status_code not in (200, 201)
+                and "Could not acquire reader for coverage" in response.text
+            ):
+                logger.info(
+                    "GeoServer could not read native CRS of %s; publishing cached EPSG:4326 mirror",
+                    source.name,
+                )
+                publish_path = await asyncio.to_thread(self._reproject_for_geoserver, source)
+                result["server_path"] = publish_path
+                await client.delete(f"{store_base}?recurse=true")
+                response = await client.put(
+                    endpoint,
+                    content=publish_path.encode("utf-8"),
+                    headers={"Content-Type": "text/plain"},
+                )
+                if (
+                    response.status_code not in (200, 201)
+                    and "Error auto-configuring coverage" in response.text
+                ):
+                    response = await client.put(
+                        unique_endpoint,
+                        content=publish_path.encode("utf-8"),
+                        headers={"Content-Type": "text/plain"},
+                    )
+
             if response.status_code not in (200, 201):
                 raise RuntimeError(
                     f"GeoServer could not publish {source.name} "
                     f"(HTTP {response.status_code}): {response.text[:500]}"
                 )
             actual_layer_name = await self._resolve_store_layer_name(
-                client, workspace, store_name, Path(server_path).stem
+                client, workspace, store_name, Path(publish_path).stem
             )
 
         qualified_name = f"{settings.geoserver_workspace}:{actual_layer_name}"
@@ -1011,26 +1215,127 @@ class GeoServerManager:
                 "status_code": response.status_code,
             }
 
+    @staticmethod
+    def _clean_display_title(raw_title: str, layer_name: str) -> str:
+        """Strip internal mirror hash prefix (e.g. 'ed554c59210c_wgs84_') for cleaner UI labels."""
+        candidate = (raw_title or layer_name or "").strip()
+        cleaned = re.sub(r"^[0-9a-f]{12}_wgs84_", "", candidate)
+        return cleaned or candidate
+
+    @staticmethod
+    def _parse_wms_capabilities_bboxes(xml_bytes: bytes, workspace: str) -> Dict[str, Dict[str, Any]]:
+        """Extract geographic WGS-84 bounding boxes & titles for layers from WMS GetCapabilities."""
+        out: Dict[str, Dict[str, Any]] = {}
+        try:
+            root = ET.fromstring(xml_bytes)
+        except ET.ParseError:
+            return out
+
+        def _local(tag: str) -> str:
+            return tag.rsplit("}", 1)[-1] if "}" in tag else tag
+
+        prefix = f"{workspace}:"
+        for elem in root.iter():
+            if _local(elem.tag) != "Layer":
+                continue
+            name_val = ""
+            title_val = ""
+            bbox_vals: Optional[List[float]] = None
+            for child in elem:
+                ctag = _local(child.tag)
+                if ctag == "Name" and child.text:
+                    name_val = child.text.strip()
+                elif ctag == "Title" and child.text:
+                    title_val = child.text.strip()
+                elif ctag == "EX_GeographicBoundingBox":
+                    coords: Dict[str, float] = {}
+                    for bchild in child:
+                        btag = _local(bchild.tag)
+                        if btag in (
+                            "westBoundLongitude",
+                            "southBoundLatitude",
+                            "eastBoundLongitude",
+                            "northBoundLatitude",
+                        ) and bchild.text:
+                            try:
+                                coords[btag] = float(bchild.text.strip())
+                            except ValueError:
+                                pass
+                    if len(coords) == 4:
+                        w = coords["westBoundLongitude"]
+                        s = coords["southBoundLatitude"]
+                        e = coords["eastBoundLongitude"]
+                        n = coords["northBoundLatitude"]
+                        if all(math.isfinite(v) for v in (w, s, e, n)) and w < e and s < n:
+                            bbox_vals = [w, s, e, n]
+            if not name_val:
+                continue
+            if ":" in name_val:
+                if not name_val.startswith(prefix):
+                    continue
+                short_name = name_val[len(prefix):]
+                qualified = name_val
+            else:
+                short_name = name_val
+                qualified = f"{workspace}:{name_val}"
+            if bbox_vals is not None:
+                out[short_name] = {
+                    "qualified_name": qualified,
+                    "title": GeoServerManager._clean_display_title(title_val, short_name),
+                    "bbox": bbox_vals,
+                }
+        return out
+
     async def layers(self) -> Dict[str, Any]:
         if not settings.geoserver_enabled:
             return {"enabled": False, "workspace": settings.geoserver_workspace, "layers": []}
+        ws_name = settings.geoserver_workspace
         async with self._client() as client:
             await self._ensure_workspace(client)
-            response = await client.get(
+            rest_req = client.get(
                 f"{self.rest_url}/rest/workspaces/"
-                f"{quote(settings.geoserver_workspace, safe='')}/layers.json"
+                f"{quote(ws_name, safe='')}/layers.json"
             )
+            wms_req = client.get(
+                self.internal_wms_url,
+                params={"SERVICE": "WMS", "VERSION": "1.3.0", "REQUEST": "GetCapabilities"},
+            )
+            response, caps_resp = await asyncio.gather(rest_req, wms_req, return_exceptions=True)
+            if isinstance(response, Exception):
+                raise response
             response.raise_for_status()
             payload = response.json()
+
+            cap_meta: Dict[str, Dict[str, Any]] = {}
+            if not isinstance(caps_resp, Exception) and caps_resp.status_code == 200:
+                cap_meta = self._parse_wms_capabilities_bboxes(caps_resp.content, ws_name)
+
         raw_layers = (payload.get("layers") or {}).get("layer") or []
+        if isinstance(raw_layers, dict):
+            raw_layers = [raw_layers]
+
+        enriched: List[Dict[str, Any]] = []
+        for item in raw_layers:
+            if not isinstance(item, dict) or not item.get("name"):
+                continue
+            short_name = str(item["name"])
+            meta = cap_meta.get(short_name, {})
+            enriched.append(
+                {
+                    "name": short_name,
+                    "layer_name": short_name,
+                    "qualified_name": meta.get("qualified_name") or f"{ws_name}:{short_name}",
+                    "title": meta.get("title") or self._clean_display_title(short_name, short_name),
+                    "bbox": meta.get("bbox"),
+                    "wms_url": self.wms_url,
+                    "href": item.get("href"),
+                }
+            )
         return {
             "enabled": True,
-            "workspace": settings.geoserver_workspace,
-            "layers": [
-                {"name": item.get("name"), "href": item.get("href")}
-                for item in raw_layers
-                if isinstance(item, dict)
-            ],
+            "workspace": ws_name,
+            "wms_url": self.wms_url,
+            "layers": enriched,
         }
 
 

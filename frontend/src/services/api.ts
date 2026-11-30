@@ -29,6 +29,7 @@ import type {
   JobMosaicOptions,
   JobMosaicClipRequest,
   MosaicClipResult,
+  GeoServerLayersResponse,
 } from '../types'
 
 const BASE_URL = '/api'
@@ -1084,6 +1085,14 @@ export const api = {
     const body = await res.json()
     if (!res.ok) throw new Error(body.detail || 'Raster statistics calculation failed')
     return body
+  },
+
+  async getGeoServerLayers(): Promise<GeoServerLayersResponse> {
+    const res = await fetch(`${BASE_URL}/geoserver/layers`)
+    if (!res.ok) {
+      return { enabled: false, workspace: 'geoharvest', count: 0, layers: [] }
+    }
+    return res.json()
   },
 }
 
