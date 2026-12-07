@@ -320,3 +320,71 @@ def test_wms_capabilities_and_export_rewrite_geoserver_public_url(client, tmp_pa
     assert captured_urls[1].startswith("http://geoserver:8080/geoserver/wms?")
     assert exp_body["getmap_url"].startswith("http://localhost:8080/geoserver/wms?")
     assert exp_body["geoserver"]["published"] is True
+
+
+def test_parse_wms_url_normalizes_13_and_3857_bboxes(client):
+    res_111 = client.post(
+        "/api/wms/parse-url",
+        json={
+            "url": "https://example.com/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=test:layer&SRS=EPSG:4326&BBOX=77.0,34.0,78.0,35.0"
+        },
+    )
+    assert res_111.status_code == 200
+    assert res_111.json()["bbox"] == [77.0, 34.0, 78.0, 35.0]
+
+    res_130 = client.post(
+        "/api/wms/parse-url",
+        json={
+            "url": "https://example.com/wms?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=test:layer&CRS=EPSG:4326&BBOX=34.0,77.0,35.0,78.0"
+        },
+    )
+    assert res_130.status_code == 200
+    assert res_130.json()["bbox"] == [77.0, 34.0, 78.0, 35.0]
+
+    res_3857 = client.post(
+        "/api/wms/parse-url",
+        json={
+            "url": "https://example.com/wms?SERVICE=WMS&VERSION=1.1.1&REQUEST=GetMap&LAYERS=test:layer&SRS=EPSG:3857&BBOX=8571601.55,4028802.02,8682921.04,4163881.14"
+        },
+    )
+    assert res_3857.status_code == 200
+    bbox_3857 = res_3857.json()["bbox"]
+    assert bbox_3857 is not None
+    assert pytest.approx(bbox_3857[0], abs=0.05) == 77.0
+    assert pytest.approx(bbox_3857[1], abs=0.05) == 34.0
+    assert pytest.approx(bbox_3857[2], abs=0.05) == 78.0
+    assert pytest.approx(bbox_3857[3], abs=0.05) == 35.0
+
+
+def test_wms_proxy_applies_custom_legend_color_ramp(client, monkeypatch):
+    # Create a 4x2 RGBA test image: left half dark (0,0,0,255), right half bright (255,255,255,255),
+    # bottom row transparent (alpha=0)
+    img = Image.new("RGBA", (4, 2), (0, 0, 0, 0))
+    img.putpixel((0, 0), (0, 0, 0, 255))
+    img.putpixel((1, 0), (0, 0, 0, 255))
+    img.putpixel((2, 0), (255, 255, 255, 255))
+    img.putpixel((3, 0), (255, 255, 255, 255))
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    src_png = buf.getvalue()
+
+    _mock_strict_upstream(monkeypatch, httpx.Response(200, content=src_png, headers={"Content-Type": "image/png"}))
+
+    resp = client.get(
+        "/api/wms/proxy",
+        params={
+            "TARGET_URL": "https://example.com/wms",
+            "LAYERS": "test:dem",
+            "BBOX": "77,34,78,35",
+            "WIDTH": 64,
+            "HEIGHT": 64,
+            "COLOR_RAMP": "#102030,#ff8000",
+            "COLOR_MODE": "gradient",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "image/png"
+    out = Image.open(io.BytesIO(resp.content)).convert("RGBA")
+    assert out.getpixel((0, 0)) == (16, 32, 48, 255)
+    assert out.getpixel((3, 0)) == (255, 128, 0, 255)
+    assert out.getpixel((0, 1))[3] == 0

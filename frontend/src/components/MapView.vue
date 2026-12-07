@@ -60,57 +60,26 @@
       <!-- COLUMN 1: Small Left Icon Sidebar (all map & harvest tool icons in one compact rail) -->
       <aside
         v-if="props.showIconSidebar"
+        role="toolbar"
+        aria-orientation="vertical"
         class="w-[52px] shrink-0 h-full gh-earth-sidebar flex flex-col items-center py-2.5 gap-1.5 pointer-events-auto z-30 overflow-y-auto no-scrollbar"
-        aria-label="Map and Harvest tool sidebar"
+        aria-label="Map layers and harvest tools"
       >
-        <!-- Group 1: Workspace Panels -->
-        <button
-          type="button"
-          @click="harvestStore.toggleDiscoveryDrawer()"
-          :class="['gh-sidebar-icon-btn', harvestStore.isDiscoveryDrawerOpen ? 'gh-sidebar-icon-btn-active' : '']"
-          title="Discovery & Satellite Catalogue"
-        >
-          <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M3.6 9h16.8M3.6 15h16.8" />
-            <ellipse cx="12" cy="12" rx="4.2" ry="9" />
-          </svg>
-          <span
-            v-if="harvestStore.hasAoi"
-            class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-[#2DD4BF] ring-2 ring-[#0A1114]"
-          ></span>
-        </button>
-
-        <button
-          type="button"
-          @click="harvestStore.toggleScenesDrawer()"
-          :class="['gh-sidebar-icon-btn', harvestStore.isScenesDrawerOpen ? 'gh-sidebar-icon-btn-active' : '']"
-          title="Discovered Scenes & Harvest Queue"
-        >
-          <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3L3 8l9 5 9-5-9-5z" />
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 12.5l9 5 9-5" />
-            <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l9 5 9-5" />
-          </svg>
-          <span
-            v-if="harvestStore.searchResults.length > 0"
-            class="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#2DD4BF] text-[#051B1A] font-mono text-[10px] font-bold flex items-center justify-center shadow"
-          >
-            {{ harvestStore.searchResults.length }}
-          </span>
-        </button>
-
+        <!-- Group 1: Map Layers (Google Maps-style Layer Picker) -->
         <button
           type="button"
           @click="harvestStore.toggleLayersDrawer()"
+          :aria-pressed="harvestStore.isLayersDrawerOpen"
+          :aria-expanded="harvestStore.isLayersDrawerOpen"
+          aria-controls="gh-map-layers-panel"
+          aria-label="Map Layers"
           :class="['gh-sidebar-icon-btn', harvestStore.isLayersDrawerOpen ? 'gh-sidebar-icon-btn-active' : '']"
-          title="View, Layers & Basemap Manager"
+          title="Map Layers — Add or remove layers on map"
         >
-          <svg class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-            <circle cx="9" cy="6" r="2" fill="currentColor" />
-            <circle cx="15" cy="12" r="2" fill="currentColor" />
-            <circle cx="11" cy="18" r="2" fill="currentColor" />
+          <svg aria-hidden="true" class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3L3 8l9 5 9-5-9-5z" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 12.5l9 5 9-5" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 17l9 5 9-5" />
           </svg>
           <span
             v-if="totalActiveOverlayCount > 0"
@@ -120,7 +89,52 @@
           </span>
         </button>
 
-        <div class="w-6 h-px bg-white/15 my-0.5 shrink-0"></div>
+        <div role="separator" aria-orientation="horizontal" class="w-6 h-px bg-white/15 my-0.5 shrink-0"></div>
+
+        <!-- Group 1B: Satellite Discovery & Discovered Scenes Queue (distinct circular pill style) -->
+        <button
+          type="button"
+          @click="harvestStore.toggleDiscoveryDrawer()"
+          :aria-pressed="harvestStore.isDiscoveryDrawerOpen"
+          aria-label="Discovery and Satellite Catalogue"
+          :class="['gh-sidebar-discover-btn', harvestStore.isDiscoveryDrawerOpen ? 'gh-sidebar-discover-btn-active' : '']"
+          title="Discovery & Satellite Catalogue"
+        >
+          <svg aria-hidden="true" class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="11" cy="11" r="6.5" />
+            <path stroke-linecap="round" d="M16 16l4.2 4.2" />
+            <path stroke-linecap="round" d="M8.4 10.6a2.7 2.7 0 015.2 0" />
+            <circle cx="11" cy="11.5" r="1.1" fill="currentColor" stroke="none" />
+          </svg>
+          <span
+            v-if="harvestStore.hasAoi"
+            class="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#2DD4BF] ring-2 ring-[#0A1114]"
+          ></span>
+        </button>
+
+        <button
+          type="button"
+          @click="harvestStore.toggleScenesDrawer()"
+          :aria-pressed="harvestStore.isScenesDrawerOpen"
+          aria-label="Discovered Scenes and Harvest Queue"
+          :class="['gh-sidebar-discover-btn', harvestStore.isScenesDrawerOpen ? 'gh-sidebar-discover-btn-active' : '']"
+          title="Discovered Scenes & Harvest Queue"
+        >
+          <svg aria-hidden="true" class="w-[18px] h-[18px]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+            <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+            <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+            <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+            <path stroke-linecap="round" stroke-linejoin="round" d="M17 13.5v6.5m0 0l-2.4-2.4M17 20l2.4-2.4" />
+          </svg>
+          <span
+            v-if="harvestStore.searchResults.length > 0"
+            class="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#F4C553] text-[#1A1204] font-mono text-[10px] font-bold flex items-center justify-center shadow"
+          >
+            {{ harvestStore.searchResults.length }}
+          </span>
+        </button>
+
+        <div role="separator" aria-orientation="horizontal" class="w-6 h-px bg-white/15 my-0.5 shrink-0"></div>
 
         <!-- Group 2: Spatial & AOI Drawing Tools -->
         <button
@@ -316,82 +330,871 @@
         <!-- Discovery Drawer Slot (provided by HarvestView) -->
         <slot name="left-drawer" />
 
-        <!-- Docked View, Layers & Basemap Panel (zero overlap with Discovery or Scenes) -->
+        <!-- Docked Google Maps-Style Map Layers Panel (zero overlap with Discovery or Scenes) -->
         <section
           v-if="harvestStore.isLayersDrawerOpen"
+          id="gh-map-layers-panel"
           class="flex-1 min-h-0 flex flex-col rounded-[14px] gh-surface-elevated border gh-border gh-shadow-dialog text-[13px] gh-text-primary overflow-hidden pointer-events-auto"
         >
           <!-- Panel Header -->
           <div class="h-11 px-3.5 border-b gh-divider flex items-center justify-between shrink-0">
             <div class="flex items-center space-x-2 min-w-0">
-              <svg class="w-4 h-4 gh-accent shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5" />
+              <svg aria-hidden="true" class="w-4 h-4 gh-accent shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 3L3 8l9 5 9-5-9-5z" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 12.5l9 5 9-5" />
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 17l9 5 9-5" />
               </svg>
-              <h3 class="font-semibold text-[14px] gh-text-primary truncate">View, Layers &amp; Basemap</h3>
+              <h3 class="font-semibold text-[14px] gh-text-primary truncate">Map Layers</h3>
             </div>
             <div class="flex items-center space-x-1.5 shrink-0">
               <span
                 v-if="totalActiveOverlayCount > 0"
-                class="px-2 py-0.5 rounded-[6px] text-[11.5px] font-mono font-semibold gh-selected-bg gh-accent"
+                class="px-2 py-0.5 rounded-[6px] text-[11px] font-mono font-semibold gh-selected-bg gh-accent"
               >
-                {{ totalActiveOverlayCount }} active
+                {{ totalActiveOverlayCount }} on
               </span>
               <button
+                v-if="totalActiveOverlayCount > 0"
+                type="button"
+                @click="hideAllMapOverlays()"
+                class="px-1.5 py-0.5 rounded-[5px] gh-btn-ghost text-[11px] gh-text-secondary hover:gh-text-primary cursor-pointer"
+                title="Turn off all active overlay layers"
+              >
+                Clear
+              </button>
+              <button
+                type="button"
                 @click="harvestStore.toggleLayersDrawer(false)"
                 class="p-1 rounded-[6px] gh-btn-ghost cursor-pointer"
-                title="Close view panel"
+                aria-label="Close Map Layers panel"
+                title="Close Map Layers"
               >
-                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg aria-hidden="true" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
                 </svg>
               </button>
             </div>
           </div>
 
-          <!-- Scrollable Single-Column Content (clean, compact, never clips horizontally) -->
+          <!-- Scrollable Google Maps-Style Content -->
           <div class="flex-1 overflow-y-auto p-3 space-y-3">
-            <label v-if="rasterLayer" class="flex items-center justify-between gap-3 gh-surface-primary border gh-border rounded-lg p-3">
-              <span class="truncate">{{ rasterLayer.name }}</span>
-              <input v-model="rasterVisible" type="checkbox" aria-label="Show workflow raster" />
-            </label>
-
-            <!-- Section 1: Basemap Style -->
-            <div class="gh-surface-primary border gh-border rounded-[8px] p-3 space-y-2.5 relative z-20">
-              <div class="flex items-center justify-between pb-1.5 border-b gh-divider">
-                <span class="gh-label">Basemap Style</span>
-                <span class="text-[12px] font-mono gh-text-secondary">
+            <!-- Section 1: Map Type (Google Maps 3x2 visual cards) -->
+            <div class="gh-surface-primary border gh-border rounded-[10px] p-2.5 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="gh-label">Map Type</span>
+                <span class="text-[11px] font-mono gh-text-secondary truncate max-w-[140px]">
                   {{ activeBasemapMeta.shortLabel }}
                 </span>
               </div>
 
-              <SearchableSelect
-                :model-value="activeBasemap"
-                :options="basemapSelectOptions"
-                @change="(val) => selectBasemap(val as BasemapId)"
-                placeholder="Choose basemap style..."
-                search-placeholder="Filter basemap style..."
-                size="sm"
-                :searchable="false"
-              />
-
-              <div class="gh-surface-secondary rounded-[6px] p-2 space-y-0.5 text-[12px]">
-                <div class="flex items-center justify-between">
-                  <span class="font-medium gh-text-primary">{{ activeBasemapMeta.shortLabel }}</span>
-                  <span class="font-mono gh-text-muted">Max zoom {{ activeBasemapMeta.maxZoom }}</span>
-                </div>
-                <p class="gh-text-secondary truncate">{{ activeBasemapMeta.description }}</p>
+              <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Map type">
+                <button
+                  v-for="bm in basemapCards"
+                  :key="bm.id"
+                  type="button"
+                  @click="selectBasemap(bm.id)"
+                  :aria-pressed="activeBasemap === bm.id"
+                  :title="`${bm.label} — ${bm.description}`"
+                  class="gh-gmaps-layer-tile p-1.5 flex flex-col items-center gap-1"
+                >
+                  <div
+                    class="w-full h-10 rounded-[6px] relative overflow-hidden border border-black/15 flex items-center justify-center"
+                    :style="{ background: bm.previewBg }"
+                  >
+                    <svg
+                      v-if="bm.id === 'osm'"
+                      aria-hidden="true"
+                      class="w-full h-full opacity-75"
+                      viewBox="0 0 64 40"
+                      fill="none"
+                    >
+                      <path d="M0 14h64M0 28h64M18 0v40M44 0v40" stroke="#ffffff" stroke-width="2.5" />
+                      <path d="M8 38L56 4" stroke="#f59e0b" stroke-width="2.2" />
+                    </svg>
+                    <svg
+                      v-else-if="bm.id === 'topo'"
+                      aria-hidden="true"
+                      class="w-full h-full opacity-75"
+                      viewBox="0 0 64 40"
+                      fill="none"
+                    >
+                      <path d="M4 34c10-16 20-16 28-8s18 6 28-14" stroke="#92400e" stroke-width="1.6" />
+                      <path d="M4 26c10-12 20-12 28-5s18 4 28-10" stroke="#15803d" stroke-width="1.3" />
+                      <path d="M4 18c10-8 20-8 28-2s18 2 28-8" stroke="#65a30d" stroke-width="1.1" />
+                    </svg>
+                    <svg
+                      v-else-if="bm.id === 'satellite'"
+                      aria-hidden="true"
+                      class="w-full h-full opacity-55"
+                      viewBox="0 0 64 40"
+                      fill="none"
+                    >
+                      <path d="M0 30L18 14L34 24L48 10L64 26V40H0Z" fill="#0f3d2e" />
+                      <path d="M30 22L48 10L64 22" stroke="#e2e8f0" stroke-width="1.4" stroke-opacity="0.7" />
+                    </svg>
+                    <svg
+                      v-else-if="bm.id === 'gibs'"
+                      aria-hidden="true"
+                      class="w-full h-full opacity-70"
+                      viewBox="0 0 64 40"
+                      fill="none"
+                    >
+                      <circle cx="32" cy="20" r="14" fill="#15803d" fill-opacity="0.55" />
+                      <path d="M18 16c6-3 14 2 22-2s10 4 12 6" stroke="#f8fafc" stroke-width="2" stroke-linecap="round" stroke-opacity="0.75" />
+                    </svg>
+                    <svg
+                      v-else
+                      aria-hidden="true"
+                      class="w-full h-full opacity-45"
+                      viewBox="0 0 64 40"
+                      fill="none"
+                    >
+                      <path d="M0 20h64M32 0v40M10 38L54 4" :stroke="bm.id === 'dark' ? '#94a3b8' : '#64748b'" stroke-width="1.4" />
+                    </svg>
+                    <span
+                      v-if="activeBasemap === bm.id"
+                      class="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#14b8a6] text-white flex items-center justify-center shadow"
+                    >
+                      <svg aria-hidden="true" class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                      </svg>
+                    </span>
+                  </div>
+                  <span
+                    :class="[
+                      'text-[11px] leading-tight font-medium truncate w-full',
+                      activeBasemap === bm.id ? 'gh-accent font-semibold' : 'gh-text-primary'
+                    ]"
+                  >
+                    {{ bm.tileLabel }}
+                  </span>
+                </button>
               </div>
             </div>
 
-            <!-- Section 1.5: Local GeoServer Downloaded Coverage Overlay (Sky Blue) -->
-            <div class="gh-surface-primary border gh-border rounded-[8px] p-3 space-y-2.5">
+            <!-- Section 2: Map Details (Google Maps 1-click Add / Remove Layer Grid) -->
+            <div class="gh-surface-primary border gh-border rounded-[10px] p-2.5 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="gh-label">Map Details</span>
+                <span class="text-[11px] gh-text-muted">Click to add / remove</span>
+              </div>
+
+              <div class="grid grid-cols-3 gap-1.5" role="group" aria-label="Map overlay details">
+                <!-- 1. Local GeoServer Downloaded Coverage -->
+                <button
+                  type="button"
+                  @click="harvestStore.showGeoServerCoverage = !harvestStore.showGeoServerCoverage"
+                  :aria-pressed="harvestStore.showGeoServerCoverage"
+                  class="gh-gmaps-layer-tile gh-gmaps-layer-tile-sky px-1.5 py-2 flex flex-col items-center gap-1"
+                  title="Toggle Local GeoServer downloaded coverage areas (Sky Blue)"
+                >
+                  <span
+                    v-if="geoServerCoverageGroups.length > 0"
+                    class="absolute top-1 right-1 px-1 rounded text-[9.5px] font-mono font-bold bg-[#38BDF8]/20 text-[#38BDF8]"
+                  >
+                    {{ geoServerCoverageGroups.length }}
+                  </span>
+                  <svg aria-hidden="true" class="w-4 h-4 text-[#38BDF8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <rect x="3" y="4" width="18" height="16" rx="2" fill="currentColor" fill-opacity="0.14" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8 12l2.5 2.5L16 9" />
+                  </svg>
+                  <span class="text-[11px] font-medium leading-tight gh-text-primary">Downloaded</span>
+                </button>
+
+                <!-- 2. Labels & Boundaries -->
+                <button
+                  type="button"
+                  @click="harvestStore.showBoundariesLabels = !harvestStore.showBoundariesLabels"
+                  :aria-pressed="harvestStore.showBoundariesLabels"
+                  class="gh-gmaps-layer-tile px-1.5 py-2 flex flex-col items-center gap-1"
+                  title="Toggle place labels and administrative boundaries"
+                >
+                  <svg aria-hidden="true" class="w-4 h-4 gh-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M4 7h10M4 12h16M4 17h8" />
+                  </svg>
+                  <span class="text-[11px] font-medium leading-tight gh-text-primary">Labels</span>
+                </button>
+
+                <!-- 3. Terrain Hillshade -->
+                <button
+                  type="button"
+                  @click="harvestStore.showHillshade = !harvestStore.showHillshade"
+                  :aria-pressed="harvestStore.showHillshade"
+                  class="gh-gmaps-layer-tile px-1.5 py-2 flex flex-col items-center gap-1"
+                  title="Toggle terrain hillshade relief"
+                >
+                  <svg aria-hidden="true" class="w-4 h-4 gh-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M3 19l6-11 4 7 3-5 5 9H3z" />
+                  </svg>
+                  <span class="text-[11px] font-medium leading-tight gh-text-primary">Terrain</span>
+                </button>
+
+                <!-- 4. Coordinate Grid -->
+                <button
+                  type="button"
+                  @click="harvestStore.showGraticule = !harvestStore.showGraticule"
+                  :aria-pressed="harvestStore.showGraticule"
+                  class="gh-gmaps-layer-tile px-1.5 py-2 flex flex-col items-center gap-1"
+                  title="Toggle latitude/longitude graticule grid"
+                >
+                  <svg aria-hidden="true" class="w-4 h-4 gh-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                    <rect x="3" y="3" width="18" height="18" rx="2" />
+                    <path d="M9 3v18M15 3v18M3 9h18M3 15h18" />
+                  </svg>
+                  <span class="text-[11px] font-medium leading-tight gh-text-primary">Grid</span>
+                </button>
+
+                <!-- 5. Temperature Radar -->
+                <button
+                  type="button"
+                  @click="harvestStore.showTemperatureRadar = !harvestStore.showTemperatureRadar"
+                  :aria-pressed="harvestStore.showTemperatureRadar"
+                  class="gh-gmaps-layer-tile px-1.5 py-2 flex flex-col items-center gap-1"
+                  title="Toggle surface temperature radar overlay"
+                >
+                  <svg aria-hidden="true" class="w-4 h-4 gh-warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M14 14.76V3.5a2.5 2.5 0 00-5 0v11.26a4.5 4.5 0 105 0z" />
+                  </svg>
+                  <span class="text-[11px] font-medium leading-tight gh-text-primary">Thermal</span>
+                </button>
+
+                <!-- 6. Cloud Cover Mask -->
+                <button
+                  type="button"
+                  @click="harvestStore.showCloudCoverMap = !harvestStore.showCloudCoverMap"
+                  :aria-pressed="harvestStore.showCloudCoverMap"
+                  class="gh-gmaps-layer-tile px-1.5 py-2 flex flex-col items-center gap-1"
+                  title="Toggle NASA GIBS daily cloud cover mask"
+                >
+                  <svg aria-hidden="true" class="w-4 h-4 gh-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6.5 18h11a4 4 0 00.9-7.9A5.5 5.5 0 007.8 8.3 3.8 3.8 0 006.5 18z" />
+                  </svg>
+                  <span class="text-[11px] font-medium leading-tight gh-text-primary">Clouds</span>
+                </button>
+
+                <!-- 7. Scene Imagery -->
+                <button
+                  type="button"
+                  @click="harvestStore.showSatelliteImagery = !harvestStore.showSatelliteImagery"
+                  :aria-pressed="harvestStore.showSatelliteImagery"
+                  class="gh-gmaps-layer-tile px-1.5 py-2 flex flex-col items-center gap-1"
+                  title="Toggle discovered satellite true-color thumbnails on map"
+                >
+                  <svg aria-hidden="true" class="w-4 h-4 gh-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <rect x="3" y="5" width="18" height="14" rx="2" />
+                    <circle cx="8.5" cy="10" r="1.5" />
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M21 15l-5-5L5 19" />
+                  </svg>
+                  <span class="text-[11px] font-medium leading-tight gh-text-primary">Scenes</span>
+                </button>
+
+                <!-- 8. Footprint Outlines -->
+                <button
+                  type="button"
+                  @click="harvestStore.showFootprintOutlines = !harvestStore.showFootprintOutlines"
+                  :aria-pressed="harvestStore.showFootprintOutlines"
+                  class="gh-gmaps-layer-tile px-1.5 py-2 flex flex-col items-center gap-1"
+                  title="Toggle discovered scene footprint outlines"
+                >
+                  <svg aria-hidden="true" class="w-4 h-4 gh-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <rect x="4" y="4" width="16" height="16" rx="2" stroke-dasharray="3.5 2.5" />
+                  </svg>
+                  <span class="text-[11px] font-medium leading-tight gh-text-primary">Outlines</span>
+                </button>
+
+                <!-- 9. Point Weather HUD -->
+                <button
+                  type="button"
+                  @click="harvestStore.showWeatherHud = !harvestStore.showWeatherHud"
+                  :aria-pressed="harvestStore.showWeatherHud"
+                  class="gh-gmaps-layer-tile px-1.5 py-2 flex flex-col items-center gap-1"
+                  title="Toggle click-to-inspect weather telemetry HUD"
+                >
+                  <svg aria-hidden="true" class="w-4 h-4 gh-warning" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9">
+                    <circle cx="12" cy="12" r="4" />
+                    <path stroke-linecap="round" d="M12 3v2m0 14v2m9-9h-2M5 12H3m15.36-6.36l-1.41 1.41M7.05 16.95l-1.41 1.41m12.72 0l-1.41-1.41M7.05 7.05L5.64 5.64" />
+                  </svg>
+                  <span class="text-[11px] font-medium leading-tight gh-text-primary">Weather</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Section 3: Added Map Layers & Quick Add / Remove Catalog (WMS & GeoServer) -->
+            <div class="gh-surface-primary border gh-border rounded-[10px] p-2.5 space-y-2">
               <div class="flex items-center justify-between pb-1.5 border-b gh-divider">
-                <div class="flex items-center space-x-2 min-w-0">
-                  <span class="w-2.5 h-2.5 rounded-[3px] bg-[#38BDF8]/40 border border-[#38BDF8] shrink-0"></span>
+                <div class="flex items-center space-x-1.5 min-w-0">
+                  <span class="gh-label truncate">Added Layers</span>
+                  <span
+                    v-if="harvestStore.activeWmsLayers.length > 0"
+                    class="px-1.5 py-0.2 rounded-[4px] text-[10.5px] font-mono gh-selected-bg gh-accent font-semibold"
+                  >
+                    {{ harvestStore.activeWmsLayers.length }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  @click="harvestStore.isWmsModalOpen = true"
+                  class="px-2 py-0.5 rounded-[6px] gh-btn-primary text-[11px] font-medium cursor-pointer shrink-0"
+                >
+                  + Custom WMS
+                </button>
+              </div>
+
+              <!-- Workflow Raster Layer (if present) -->
+              <label
+                v-if="rasterLayer"
+                class="flex items-center justify-between gap-2 gh-surface-secondary border gh-border rounded-[7px] px-2.5 py-2 cursor-pointer"
+              >
+                <span class="text-[12px] font-medium truncate">{{ rasterLayer.name }}</span>
+                <input v-model="rasterVisible" type="checkbox" aria-label="Show workflow raster" class="rounded cursor-pointer w-3.5 h-3.5" />
+              </label>
+
+              <!-- Active Added WMS Layers -->
+              <div v-if="harvestStore.activeWmsLayers.length > 0" class="space-y-1.5">
+                <div
+                  v-for="wms in harvestStore.activeWmsLayers"
+                  :key="wms.id"
+                  class="p-2 rounded-[7px] gh-surface-secondary border gh-border space-y-1.5"
+                >
+                  <div class="flex items-center justify-between gap-1.5">
+                    <label class="flex items-center space-x-2 min-w-0 flex-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        :checked="wms.visible"
+                        @change="harvestStore.toggleWmsLayer(wms.id)"
+                        class="rounded cursor-pointer w-3.5 h-3.5 shrink-0"
+                      />
+                      <span class="text-[12px] font-medium gh-text-primary truncate" :title="wms.title">
+                        {{ wms.title }}
+                      </span>
+                    </label>
+                    <div class="flex items-center space-x-1 shrink-0">
+                      <button
+                        type="button"
+                        @click="expandedWmsLegendId = expandedWmsLegendId === wms.id ? null : wms.id"
+                        :aria-expanded="expandedWmsLegendId === wms.id"
+                        :class="[
+                          'px-1.5 py-0.5 rounded-[5px] text-[10.5px] font-medium cursor-pointer flex items-center gap-1',
+                          expandedWmsLegendId === wms.id ? 'gh-btn-primary' : 'gh-btn-secondary'
+                        ]"
+                        :title="`Edit legend and colors for ${wms.title}`"
+                      >
+                        <span
+                          class="w-2 h-2 rounded-full gh-legend-swatch border border-black/20"
+                          :style="{ background: wms.legend?.stops?.[0]?.color || '#2DD4BF' }"
+                        ></span>
+                        <span>Legend</span>
+                      </button>
+                      <button
+                        v-if="wms.bbox && wms.bbox.length === 4"
+                        type="button"
+                        @click="fitMapToBBox(wms.bbox)"
+                        class="px-1.5 py-0.5 rounded-[5px] gh-btn-secondary text-[10.5px] font-mono cursor-pointer"
+                        title="Zoom to layer extent"
+                      >
+                        Zoom
+                      </button>
+                      <button
+                        type="button"
+                        @click="harvestStore.removeWmsLayer(wms.id)"
+                        class="px-1.5 py-0.5 rounded-[5px] gh-btn-ghost gh-error text-[11px] font-semibold cursor-pointer"
+                        :aria-label="`Remove ${wms.title}`"
+                        title="Remove layer from map"
+                      >
+                        &times;
+                      </button>
+                    </div>
+                  </div>
+
+                  <div v-if="wms.visible" class="flex items-center space-x-2">
+                    <span class="text-[10.5px] gh-text-secondary">Opacity</span>
+                    <input
+                      v-model.number="wms.opacity"
+                      type="range"
+                      min="0.1"
+                      max="1.0"
+                      step="0.05"
+                      class="flex-1 cursor-pointer h-1 rounded"
+                      :aria-label="`Opacity for ${wms.title}`"
+                    />
+                    <span class="text-[10.5px] font-mono gh-text-primary w-8 text-right">
+                      {{ Math.round(wms.opacity * 100) }}%
+                    </span>
+                  </div>
+
+                  <!-- Inline Manual Legend & Color Editor for this WMS Layer -->
+                  <div
+                    v-if="expandedWmsLegendId === wms.id && wms.legend"
+                    class="mt-1.5 pt-2 border-t gh-divider space-y-2 text-[11px]"
+                  >
+                    <div class="flex items-center justify-between gap-2">
+                      <label class="flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          v-model="wms.legend.enabled"
+                          type="checkbox"
+                          class="rounded cursor-pointer w-3.5 h-3.5"
+                        />
+                        <span class="font-medium gh-text-primary">Show on map legend</span>
+                      </label>
+                      <button
+                        type="button"
+                        @click="harvestStore.resetWmsLegend(wms.id)"
+                        class="text-[10.5px] gh-text-muted hover:gh-text-primary underline cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    </div>
+
+                    <!-- Apply legend colors directly to map tiles -->
+                    <label class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-[6px] gh-surface-primary border gh-border cursor-pointer">
+                      <div class="min-w-0">
+                        <div class="font-medium gh-text-primary leading-tight">Apply legend colors to map</div>
+                        <div class="text-[10px] gh-text-muted">Recolors WMS tiles live using your palette</div>
+                      </div>
+                      <input
+                        v-model="wms.legend.applyColorToMap"
+                        type="checkbox"
+                        class="rounded cursor-pointer w-3.5 h-3.5 shrink-0"
+                      />
+                    </label>
+
+                    <!-- Legend Title & Unit -->
+                    <div class="grid grid-cols-3 gap-1.5">
+                      <div class="col-span-2">
+                        <label :for="`wms-leg-title-${wms.id}`" class="block text-[10px] gh-text-muted mb-0.5">Legend Title</label>
+                        <input
+                          :id="`wms-leg-title-${wms.id}`"
+                          v-model="wms.legend.title"
+                          type="text"
+                          class="w-full gh-input px-2 py-1 text-[11px]"
+                          placeholder="Legend title"
+                        />
+                      </div>
+                      <div>
+                        <label :for="`wms-leg-unit-${wms.id}`" class="block text-[10px] gh-text-muted mb-0.5">Unit</label>
+                        <input
+                          :id="`wms-leg-unit-${wms.id}`"
+                          v-model="wms.legend.unit"
+                          type="text"
+                          class="w-full gh-input px-2 py-1 text-[11px] font-mono"
+                          placeholder="m, °C"
+                        />
+                      </div>
+                    </div>
+
+                    <!-- Legend Mode (Gradient vs Discrete Classes) -->
+                    <div class="grid grid-cols-2 gap-1 p-0.5 gh-surface-primary rounded-[6px] border gh-border text-[10.5px]">
+                      <button
+                        type="button"
+                        @click="wms.legend.mode = 'gradient'"
+                        :aria-pressed="wms.legend.mode === 'gradient'"
+                        :class="[
+                          'py-1 rounded-[4px] font-medium cursor-pointer text-center',
+                          wms.legend.mode === 'gradient' ? 'gh-surface-elevated gh-accent font-semibold' : 'gh-text-secondary'
+                        ]"
+                      >
+                        Gradient Ramp
+                      </button>
+                      <button
+                        type="button"
+                        @click="wms.legend.mode = 'discrete'"
+                        :aria-pressed="wms.legend.mode === 'discrete'"
+                        :class="[
+                          'py-1 rounded-[4px] font-medium cursor-pointer text-center',
+                          wms.legend.mode === 'discrete' ? 'gh-surface-elevated gh-accent font-semibold' : 'gh-text-secondary'
+                        ]"
+                      >
+                        Discrete Classes
+                      </button>
+                    </div>
+
+                    <!-- Quick Color Palette Presets -->
+                    <div class="space-y-1">
+                      <span class="block text-[10px] gh-text-muted">Quick Color Palettes</span>
+                      <div class="grid grid-cols-2 gap-1">
+                        <button
+                          v-for="pal in legendColorPalettes"
+                          :key="pal.name"
+                          type="button"
+                          @click="harvestStore.applyPaletteToWmsLegend(wms.id, pal.colors)"
+                          class="px-1.5 py-1 rounded-[6px] gh-surface-primary border gh-border hover:border-[#2DD4BF]/60 flex items-center gap-1.5 text-left cursor-pointer"
+                          :title="`Apply ${pal.name} palette`"
+                        >
+                          <span
+                            class="w-8 h-2.5 rounded-[3px] gh-legend-bar shrink-0 border border-black/15"
+                            :style="{ background: `linear-gradient(to right, ${pal.colors.join(', ')})` }"
+                          ></span>
+                          <span class="text-[10.5px] gh-text-primary truncate">{{ pal.name }}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <!-- Live Gradient Preview -->
+                    <div v-if="wms.legend.mode === 'gradient' && wms.legend.stops.length >= 2" class="space-y-0.5">
+                      <div
+                        class="h-2.5 w-full rounded-[4px] gh-legend-bar border border-black/15"
+                        :style="{ background: buildGradientCss(wms.legend.stops) }"
+                      ></div>
+                    </div>
+
+                    <!-- Manual Legend Stops / Classes -->
+                    <div class="space-y-1">
+                      <div class="flex items-center justify-between">
+                        <span class="text-[10px] gh-text-muted">
+                          {{ wms.legend.mode === 'gradient' ? 'Color Stops' : 'Legend Classes' }} ({{ wms.legend.stops.length }})
+                        </span>
+                        <button
+                          type="button"
+                          @click="harvestStore.addWmsLegendStop(wms.id)"
+                          :disabled="wms.legend.stops.length >= 12"
+                          class="text-[10.5px] font-medium gh-accent hover:underline cursor-pointer disabled:opacity-40"
+                        >
+                          + Add {{ wms.legend.mode === 'gradient' ? 'Stop' : 'Class' }}
+                        </button>
+                      </div>
+                      <div class="space-y-1 max-h-36 overflow-y-auto pr-0.5">
+                        <div
+                          v-for="(stop, sIdx) in wms.legend.stops"
+                          :key="stop.id"
+                          class="flex items-center gap-1.5"
+                        >
+                          <input
+                            v-model="stop.color"
+                            type="color"
+                            class="gh-color-swatch-input"
+                            :aria-label="`Color for stop ${sIdx + 1}`"
+                          />
+                          <input
+                            v-model="stop.label"
+                            type="text"
+                            class="flex-1 min-w-0 gh-input px-2 py-0.5 text-[11px]"
+                            :placeholder="`Label ${sIdx + 1}`"
+                            :aria-label="`Label for stop ${sIdx + 1}`"
+                          />
+                          <button
+                            type="button"
+                            @click="harvestStore.removeWmsLegendStop(wms.id, stop.id)"
+                            :disabled="wms.legend.stops.length <= (wms.legend.mode === 'gradient' ? 2 : 1)"
+                            class="px-1.5 py-0.5 rounded-[4px] gh-btn-ghost gh-error text-[11px] cursor-pointer disabled:opacity-30"
+                            :aria-label="`Remove stop ${sIdx + 1}`"
+                            title="Remove stop"
+                          >
+                            &times;
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p v-else-if="!rasterLayer" class="text-[11.5px] gh-text-muted">
+                No custom WMS layers added yet. Pick one below or add a URL.
+              </p>
+
+              <!-- Quick-Add / Remove Preset & Local GeoServer Layers -->
+              <div class="pt-1.5 border-t gh-divider space-y-2">
+                <button
+                  type="button"
+                  @click="showQuickAddCatalog = !showQuickAddCatalog"
+                  :aria-expanded="showQuickAddCatalog"
+                  class="w-full flex items-center justify-between text-[11.5px] font-semibold gh-text-secondary hover:gh-text-primary cursor-pointer"
+                >
+                  <span>Quick Add / Remove Catalog ({{ quickLayerItems.length }})</span>
+                  <svg
+                    aria-hidden="true"
+                    :class="['w-3.5 h-3.5 transition-transform', showQuickAddCatalog ? 'rotate-180' : '']"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+
+                <div v-if="showQuickAddCatalog" class="space-y-1.5">
+                  <div class="grid grid-cols-3 gap-1 p-0.5 gh-surface-secondary rounded-[6px] border gh-border text-[10.5px]">
+                    <button
+                      type="button"
+                      @click="quickLayerFilter = 'curated'"
+                      :aria-pressed="quickLayerFilter === 'curated'"
+                      :class="[
+                        'py-0.5 rounded-[4px] font-medium cursor-pointer text-center',
+                        quickLayerFilter === 'curated' ? 'gh-surface-elevated gh-accent font-semibold' : 'gh-text-secondary hover:gh-text-primary'
+                      ]"
+                    >
+                      Curated ({{ curatedQuickLayerCount }})
+                    </button>
+                    <button
+                      type="button"
+                      @click="quickLayerFilter = 'geoserver'"
+                      :aria-pressed="quickLayerFilter === 'geoserver'"
+                      :class="[
+                        'py-0.5 rounded-[4px] font-medium cursor-pointer text-center',
+                        quickLayerFilter === 'geoserver' ? 'gh-surface-elevated text-[#38BDF8] font-semibold' : 'gh-text-secondary hover:gh-text-primary'
+                      ]"
+                    >
+                      GeoServer ({{ geoServerQuickLayerCount }})
+                    </button>
+                    <button
+                      type="button"
+                      @click="quickLayerFilter = 'all'"
+                      :aria-pressed="quickLayerFilter === 'all'"
+                      :class="[
+                        'py-0.5 rounded-[4px] font-medium cursor-pointer text-center',
+                        quickLayerFilter === 'all' ? 'gh-surface-elevated gh-accent font-semibold' : 'gh-text-secondary hover:gh-text-primary'
+                      ]"
+                    >
+                      All ({{ quickLayerItems.length }})
+                    </button>
+                  </div>
+
+                  <input
+                    v-model="quickLayerSearch"
+                    type="text"
+                    placeholder="Filter WMS & GeoServer layers..."
+                    aria-label="Filter WMS and GeoServer layers"
+                    class="w-full gh-input px-2.5 py-1 text-[11.5px]"
+                  />
+
+                  <div v-if="isLoadingQuickPresets" class="text-[11.5px] gh-text-muted py-2 text-center">
+                    Loading available layers...
+                  </div>
+                  <div v-else class="max-h-44 overflow-y-auto space-y-1 pr-0.5">
+                    <div
+                      v-for="item in filteredQuickLayerItems"
+                      :key="item.id"
+                      class="px-2 py-1.5 rounded-[7px] gh-surface-secondary border gh-border flex items-center justify-between gap-2"
+                    >
+                      <div class="min-w-0 flex-1">
+                        <div class="text-[11.5px] font-medium gh-text-primary truncate" :title="item.title">
+                          {{ item.title }}
+                        </div>
+                        <div class="text-[10px] font-mono gh-text-muted truncate">
+                          {{ item.provider }}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        @click="toggleQuickWmsLayer(item)"
+                        :aria-pressed="isQuickLayerAdded(item)"
+                        :class="[
+                          'px-2 py-0.5 rounded-[5px] text-[11px] font-medium shrink-0 cursor-pointer',
+                          isQuickLayerAdded(item)
+                            ? 'gh-btn-secondary gh-error border-rose-500/40'
+                            : 'gh-btn-primary'
+                        ]"
+                      >
+                        {{ isQuickLayerAdded(item) ? 'Remove' : '+ Add' }}
+                      </button>
+                    </div>
+                    <p v-if="filteredQuickLayerItems.length === 0" class="text-[11.5px] gh-text-muted py-2 text-center">
+                      No matching layers.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section 3.5: Layer Legends & Colors Customization -->
+            <div id="gh-layer-legends-editor" class="gh-surface-primary border gh-border rounded-[10px] p-2.5 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  @click="showLayerLegendsEditor = !showLayerLegendsEditor"
+                  :aria-expanded="showLayerLegendsEditor"
+                  class="flex items-center gap-1.5 text-left cursor-pointer min-w-0 flex-1"
+                >
+                  <span class="gh-label truncate">Layer Legends &amp; Colors</span>
+                  <svg
+                    aria-hidden="true"
+                    :class="['w-3.5 h-3.5 gh-text-secondary shrink-0 transition-transform', showLayerLegendsEditor ? 'rotate-180' : '']"
+                    fill="none"
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" />
+                  </svg>
+                </button>
+                <div class="flex items-center gap-2 shrink-0">
+                  <label class="flex items-center gap-1 text-[10.5px] gh-text-secondary cursor-pointer">
+                    <input
+                      v-model="harvestStore.showMapLegend"
+                      type="checkbox"
+                      class="rounded cursor-pointer w-3.5 h-3.5"
+                    />
+                    <span>Show</span>
+                  </label>
+                  <button
+                    type="button"
+                    @click="harvestStore.resetLayerLegends()"
+                    class="text-[10.5px] gh-text-muted hover:gh-text-primary underline cursor-pointer"
+                    title="Reset all layer legends and colors to defaults"
+                  >
+                    Reset
+                  </button>
+                </div>
+              </div>
+
+              <div v-if="showLayerLegendsEditor" class="space-y-2 pt-1.5 border-t gh-divider">
+                <!-- Editable Vector / Map Overlay Legend Colors & Labels (live-updates map) -->
+                <div class="space-y-1.5">
+                  <div
+                    v-for="entry in vectorLegendEditorRows"
+                    :key="entry.key"
+                    class="flex items-center gap-1.5"
+                  >
+                    <input
+                      v-model="harvestStore.layerLegends[entry.key].showInLegend"
+                      type="checkbox"
+                      class="rounded cursor-pointer w-3.5 h-3.5 shrink-0"
+                      :aria-label="`Show ${entry.fallback} in map legend`"
+                      title="Show in map legend"
+                    />
+                    <input
+                      v-model="harvestStore.layerLegends[entry.key].color"
+                      type="color"
+                      class="gh-color-swatch-input"
+                      :aria-label="`Color for ${entry.fallback}`"
+                      :title="`Change color for ${entry.fallback}`"
+                    />
+                    <input
+                      v-model="harvestStore.layerLegends[entry.key].label"
+                      type="text"
+                      class="flex-1 min-w-0 gh-input px-2 py-0.5 text-[11px]"
+                      :placeholder="entry.fallback"
+                      :aria-label="`Legend label for ${entry.fallback}`"
+                    />
+                  </div>
+                </div>
+
+                <!-- Editable Thermal Radar Legend Stops -->
+                <div class="pt-1.5 border-t gh-divider space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <label class="flex items-center gap-1.5 text-[11px] font-medium gh-text-primary cursor-pointer">
+                      <input
+                        v-model="harvestStore.layerLegends.thermal.showInLegend"
+                        type="checkbox"
+                        class="rounded cursor-pointer w-3.5 h-3.5"
+                      />
+                      <span>Thermal Legend</span>
+                    </label>
+                    <button
+                      type="button"
+                      @click="harvestStore.addRampLegendStop('thermal')"
+                      :disabled="harvestStore.layerLegends.thermal.stops.length >= 10"
+                      class="text-[10.5px] gh-accent hover:underline cursor-pointer disabled:opacity-40"
+                    >
+                      + Stop
+                    </button>
+                  </div>
+                  <div
+                    class="h-2 w-full rounded-[3px] gh-legend-bar border border-black/15"
+                    :style="{ background: buildGradientCss(harvestStore.layerLegends.thermal.stops) }"
+                  ></div>
+                  <div class="grid grid-cols-2 gap-1">
+                    <div
+                      v-for="(stop, idx) in harvestStore.layerLegends.thermal.stops"
+                      :key="stop.id"
+                      class="flex items-center gap-1"
+                    >
+                      <input
+                        v-model="stop.color"
+                        type="color"
+                        class="gh-color-swatch-input"
+                        :aria-label="`Thermal stop ${idx + 1} color`"
+                      />
+                      <input
+                        v-model="stop.label"
+                        type="text"
+                        class="flex-1 min-w-0 gh-input px-1.5 py-0.5 text-[10.5px] font-mono"
+                        :aria-label="`Thermal stop ${idx + 1} label`"
+                      />
+                      <button
+                        v-if="harvestStore.layerLegends.thermal.stops.length > 2"
+                        type="button"
+                        @click="harvestStore.removeRampLegendStop('thermal', stop.id)"
+                        class="px-1 gh-btn-ghost gh-error text-[10.5px] cursor-pointer"
+                        :aria-label="`Remove thermal stop ${idx + 1}`"
+                      >
+                        &times;
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Editable Cloud Cover Legend Stops -->
+                <div class="pt-1.5 border-t gh-divider space-y-1.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <label class="flex items-center gap-1.5 text-[11px] font-medium gh-text-primary cursor-pointer">
+                      <input
+                        v-model="harvestStore.layerLegends.clouds.showInLegend"
+                        type="checkbox"
+                        class="rounded cursor-pointer w-3.5 h-3.5"
+                      />
+                      <span>Cloud Cover Legend</span>
+                    </label>
+                    <button
+                      type="button"
+                      @click="harvestStore.addRampLegendStop('clouds')"
+                      :disabled="harvestStore.layerLegends.clouds.stops.length >= 10"
+                      class="text-[10.5px] gh-accent hover:underline cursor-pointer disabled:opacity-40"
+                    >
+                      + Stop
+                    </button>
+                  </div>
+                  <div
+                    class="h-2 w-full rounded-[3px] gh-legend-bar border border-black/15"
+                    :style="{ background: buildGradientCss(harvestStore.layerLegends.clouds.stops) }"
+                  ></div>
+                  <div class="grid grid-cols-2 gap-1">
+                    <div
+                      v-for="(stop, idx) in harvestStore.layerLegends.clouds.stops"
+                      :key="stop.id"
+                      class="flex items-center gap-1"
+                    >
+                      <input
+                        v-model="stop.color"
+                        type="color"
+                        class="gh-color-swatch-input"
+                        :aria-label="`Cloud stop ${idx + 1} color`"
+                      />
+                      <input
+                        v-model="stop.label"
+                        type="text"
+                        class="flex-1 min-w-0 gh-input px-1.5 py-0.5 text-[10.5px] font-mono"
+                        :aria-label="`Cloud stop ${idx + 1} label`"
+                      />
+                      <button
+                        v-if="harvestStore.layerLegends.clouds.stops.length > 2"
+                        type="button"
+                        @click="harvestStore.removeRampLegendStop('clouds', stop.id)"
+                        class="px-1 gh-btn-ghost gh-error text-[10.5px] cursor-pointer"
+                        :aria-label="`Remove cloud stop ${idx + 1}`"
+                      >
+                        &times;
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Section 4: Contextual Fine-Tuning for Active Detail Overlays -->
+            <!-- 4A. Local GeoServer Areas (when Downloaded overlay is ON) -->
+            <div v-if="harvestStore.showGeoServerCoverage" class="gh-surface-primary border gh-border rounded-[10px] p-2.5 space-y-2">
+              <div class="flex items-center justify-between pb-1 border-b gh-divider">
+                <div class="flex items-center space-x-1.5 min-w-0">
+                  <input
+                    v-model="harvestStore.layerLegends.geoserver.color"
+                    type="color"
+                    class="gh-color-swatch-input"
+                    aria-label="Local GeoServer downloaded overlay color"
+                    title="Change Downloaded Areas color"
+                  />
                   <span class="gh-label truncate">Local GeoServer Areas</span>
                 </div>
-                <div class="flex items-center space-x-1.5 shrink-0">
-                  <span class="text-[11.5px] font-mono text-[#38BDF8] font-semibold">
+                <div class="flex items-center space-x-1 shrink-0">
+                  <span class="text-[11px] font-mono text-[#38BDF8] font-semibold">
                     {{ geoServerCoverageGroups.length }} {{ geoServerCoverageGroups.length === 1 ? 'area' : 'areas' }}
                   </span>
                   <button
@@ -399,9 +1202,11 @@
                     @click="harvestStore.fetchGeoServerLayers()"
                     :disabled="harvestStore.isLoadingGeoServerLayers"
                     class="p-1 rounded-[5px] gh-btn-ghost cursor-pointer"
+                    aria-label="Refresh local GeoServer areas"
                     title="Refresh local GeoServer downloaded coverage"
                   >
                     <svg
+                      aria-hidden="true"
                       :class="['w-3.5 h-3.5', harvestStore.isLoadingGeoServerLayers ? 'animate-spin' : '']"
                       fill="none"
                       stroke="currentColor"
@@ -413,83 +1218,54 @@
                 </div>
               </div>
 
-              <label class="flex items-center justify-between cursor-pointer py-0.5">
-                <span class="text-[13px] gh-text-primary">Sky-Blue Downloaded Overlay</span>
+              <div class="flex items-center space-x-2">
+                <span class="text-[11px] gh-text-secondary">Opacity</span>
                 <input
-                  v-model="harvestStore.showGeoServerCoverage"
-                  type="checkbox"
-                  class="rounded cursor-pointer w-4 h-4"
+                  v-model.number="harvestStore.geoServerCoverageOpacity"
+                  type="range"
+                  min="0.2"
+                  max="1.0"
+                  step="0.05"
+                  aria-label="Local GeoServer overlay opacity"
+                  class="flex-1 cursor-pointer h-1.5 rounded"
                 />
-              </label>
-
-              <div v-if="harvestStore.showGeoServerCoverage" class="space-y-2">
-                <div class="space-y-1">
-                  <div class="flex items-center justify-between text-[12px] gh-text-secondary">
-                    <span>Overlay Opacity</span>
-                    <span class="font-mono gh-text-primary font-semibold">
-                      {{ Math.round(harvestStore.geoServerCoverageOpacity * 100) }}%
-                    </span>
-                  </div>
-                  <input
-                    v-model.number="harvestStore.geoServerCoverageOpacity"
-                    type="range"
-                    min="0.2"
-                    max="1.0"
-                    step="0.05"
-                    class="w-full cursor-pointer h-1.5 rounded"
-                  />
-                </div>
-
-                <div
-                  v-if="geoServerCoverageGroups.length > 0"
-                  class="space-y-1 max-h-32 overflow-y-auto pt-1 border-t gh-divider"
-                >
-                  <button
-                    v-for="area in geoServerCoverageGroups"
-                    :key="area.id"
-                    type="button"
-                    @click="fitMapToBBox(area.bbox)"
-                    class="w-full px-2 py-1.5 rounded-[6px] gh-surface-secondary hover:border-[#38BDF8]/60 border border-transparent flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
-                    title="Zoom to downloaded GeoServer area"
-                  >
-                    <span class="text-[11.5px] font-mono gh-text-primary truncate">{{ area.label }}</span>
-                    <span class="text-[10.5px] font-mono px-1.5 py-0.2 rounded bg-[#38BDF8]/15 text-[#38BDF8] font-semibold shrink-0">
-                      {{ area.layerCount }}L
-                    </span>
-                  </button>
-                </div>
-                <p v-else class="text-[11.5px] gh-text-muted">
-                  No GeoServer layers with geographic bounds found yet.
-                </p>
-              </div>
-            </div>
-
-            <!-- Section 2: Satellite Scene Overlays -->
-            <div class="gh-surface-primary border gh-border rounded-[8px] p-3 space-y-2.5">
-              <div class="flex items-center justify-between pb-1.5 border-b gh-divider">
-                <span class="gh-label">Scene Overlays</span>
-                <span
-                  v-if="renderedImageryCount > 0"
-                  class="text-[12px] font-mono gh-accent"
-                >
-                  {{ renderedImageryCount }} active
+                <span class="text-[11px] font-mono gh-text-primary font-semibold w-8 text-right">
+                  {{ Math.round(harvestStore.geoServerCoverageOpacity * 100) }}%
                 </span>
               </div>
 
-              <label class="flex items-center justify-between cursor-pointer py-0.5">
-                <span class="text-[13px] gh-text-primary">True-Color Imagery</span>
-                <input
-                  v-model="harvestStore.showSatelliteImagery"
-                  type="checkbox"
-                  class="rounded cursor-pointer w-4 h-4"
-                />
-              </label>
-
               <div
-                v-if="harvestStore.showSatelliteImagery"
-                class="grid grid-cols-2 gap-1 p-0.5 gh-surface-secondary rounded-[6px] border gh-border text-[12px]"
+                v-if="geoServerCoverageGroups.length > 0"
+                class="space-y-1 max-h-28 overflow-y-auto pt-1 border-t gh-divider"
               >
                 <button
+                  v-for="area in geoServerCoverageGroups"
+                  :key="area.id"
+                  type="button"
+                  @click="fitMapToBBox(area.bbox)"
+                  class="w-full px-2 py-1 rounded-[6px] gh-surface-secondary hover:border-[#38BDF8]/60 border border-transparent flex items-center justify-between gap-2 text-left transition-colors cursor-pointer"
+                  title="Zoom to downloaded GeoServer area"
+                >
+                  <span class="text-[11px] font-mono gh-text-primary truncate">{{ area.label }}</span>
+                  <span class="text-[10px] font-mono px-1.5 py-0.2 rounded bg-[#38BDF8]/15 text-[#38BDF8] font-semibold shrink-0">
+                    {{ area.layerCount }}L
+                  </span>
+                </button>
+              </div>
+              <p v-else class="text-[11px] gh-text-muted">
+                No GeoServer layers with geographic bounds found yet.
+              </p>
+            </div>
+
+            <!-- 4B. Scene Imagery Options (when Scenes overlay is ON) -->
+            <div v-if="harvestStore.showSatelliteImagery" class="gh-surface-primary border gh-border rounded-[10px] p-2.5 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="gh-label">Scene Imagery Options</span>
+                <span class="text-[11px] font-mono gh-accent">{{ renderedImageryCount }} active</span>
+              </div>
+              <div class="grid grid-cols-2 gap-1 p-0.5 gh-surface-secondary rounded-[6px] border gh-border text-[11.5px]">
+                <button
+                  type="button"
                   @click="harvestStore.satelliteImageryMode = 'selected'"
                   :class="[
                     'py-1 rounded-[5px] font-medium transition-colors text-center cursor-pointer',
@@ -501,6 +1277,7 @@
                   Selected ({{ harvestStore.selectedSceneIds.size }})
                 </button>
                 <button
+                  type="button"
                   @click="harvestStore.satelliteImageryMode = 'all'"
                   :class="[
                     'py-1 rounded-[5px] font-medium transition-colors text-center cursor-pointer',
@@ -512,246 +1289,84 @@
                   All ({{ harvestStore.searchResults.length }})
                 </button>
               </div>
-
-              <div v-if="harvestStore.showSatelliteImagery" class="space-y-1 pt-1">
-                <div class="flex items-center justify-between text-[12px] gh-text-secondary">
-                  <span>Imagery Opacity</span>
-                  <span class="font-mono gh-text-primary font-semibold">
-                    {{ Math.round(harvestStore.satelliteImageryOpacity * 100) }}%
-                  </span>
-                </div>
+              <div class="flex items-center space-x-2">
+                <span class="text-[11px] gh-text-secondary">Opacity</span>
                 <input
                   v-model.number="harvestStore.satelliteImageryOpacity"
                   type="range"
                   min="0.1"
                   max="1.0"
                   step="0.05"
-                  class="w-full cursor-pointer h-1.5 rounded"
+                  aria-label="Scene imagery opacity"
+                  class="flex-1 cursor-pointer h-1.5 rounded"
                 />
+                <span class="text-[11px] font-mono gh-text-primary font-semibold w-8 text-right">
+                  {{ Math.round(harvestStore.satelliteImageryOpacity * 100) }}%
+                </span>
               </div>
-
-              <label class="flex items-center justify-between cursor-pointer py-0.5 pt-1.5 border-t gh-divider">
-                <span class="text-[13px] gh-text-primary">Footprint Outlines</span>
-                <input
-                  v-model="harvestStore.showFootprintOutlines"
-                  type="checkbox"
-                  class="rounded cursor-pointer w-4 h-4"
-                />
-              </label>
             </div>
 
-            <!-- Section 3: Reference Overlays -->
-            <div class="gh-surface-primary border gh-border rounded-[8px] p-3 space-y-2">
-              <div class="pb-1.5 border-b gh-divider">
-                <span class="gh-label">Reference Overlays</span>
-              </div>
-
-              <label class="flex items-center justify-between cursor-pointer py-0.5">
-                <span class="text-[13px] gh-text-primary">Labels &amp; Boundaries</span>
-                <input
-                  v-model="harvestStore.showBoundariesLabels"
-                  type="checkbox"
-                  class="rounded cursor-pointer w-4 h-4"
-                />
-              </label>
-
-              <label class="flex items-center justify-between cursor-pointer py-0.5">
-                <span class="text-[13px] gh-text-primary">Coordinate Graticule</span>
-                <input
-                  v-model="harvestStore.showGraticule"
-                  type="checkbox"
-                  class="rounded cursor-pointer w-4 h-4"
-                />
-              </label>
-
-              <label class="flex items-center justify-between cursor-pointer py-0.5">
-                <span class="text-[13px] gh-text-primary">Terrain Hillshade</span>
-                <input
-                  v-model="harvestStore.showHillshade"
-                  type="checkbox"
-                  class="rounded cursor-pointer w-4 h-4"
-                />
-              </label>
-            </div>
-
-            <!-- Section 4: OGC WMS Overlays -->
-            <div class="gh-surface-primary border gh-border rounded-[8px] p-3 space-y-2.5">
-              <div class="flex items-center justify-between pb-1.5 border-b gh-divider">
-                <span class="gh-label">OGC WMS Overlays</span>
-                <button
-                  type="button"
-                  @click="harvestStore.isWmsModalOpen = true"
-                  class="text-[11.5px] font-mono gh-accent hover:underline cursor-pointer"
-                >
-                  + Add / Manage
-                </button>
-              </div>
-
-              <div
-                v-if="harvestStore.activeWmsLayers.length === 0"
-                class="text-[12px] gh-text-muted py-1"
-              >
-                No WMS layers added yet.
-              </div>
-
-              <div
-                v-for="wms in harvestStore.activeWmsLayers"
-                :key="wms.id"
-                class="p-2 rounded-[6px] gh-surface-secondary border gh-border space-y-1.5"
-              >
-                <div class="flex items-center justify-between gap-2">
-                  <label class="flex items-center space-x-2 min-w-0 flex-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      :checked="wms.visible"
-                      @change="harvestStore.toggleWmsLayer(wms.id)"
-                      class="rounded cursor-pointer w-3.5 h-3.5 shrink-0"
-                    />
-                    <span class="text-[12.5px] font-medium gh-text-primary truncate" :title="wms.title">
-                      {{ wms.title }}
-                    </span>
-                  </label>
-                  <div class="flex items-center space-x-1 shrink-0">
-                    <button
-                      v-if="wms.bbox && wms.bbox.length === 4"
-                      type="button"
-                      @click="fitMapToBBox(wms.bbox)"
-                      class="px-1.5 py-0.5 rounded-[5px] gh-btn-secondary text-[11px] font-mono cursor-pointer"
-                      title="Zoom to WMS layer extent"
-                    >
-                      Zoom
-                    </button>
-                    <button
-                      type="button"
-                      @click="harvestStore.removeWmsLayer(wms.id)"
-                      class="px-1.5 py-0.5 rounded-[5px] gh-btn-ghost gh-error text-[11px] cursor-pointer"
-                      title="Remove WMS layer"
-                    >
-                      &times;
-                    </button>
-                  </div>
+            <!-- 4C. Thermal & Cloud Options (when Thermal or Clouds is ON) -->
+            <div v-if="harvestStore.showTemperatureRadar || harvestStore.showCloudCoverMap" class="gh-surface-primary border gh-border rounded-[10px] p-2.5 space-y-2">
+              <span class="gh-label block">Atmosphere Opacity</span>
+              <template v-if="harvestStore.showTemperatureRadar">
+                <div class="grid grid-cols-2 gap-1 p-0.5 gh-surface-secondary rounded-[6px] border gh-border text-[11.5px]">
+                  <button
+                    type="button"
+                    @click="harvestStore.temperatureRadarMode = 'surface'"
+                    :class="[
+                      'py-1 px-2 rounded-[5px] font-medium transition-colors text-center cursor-pointer',
+                      harvestStore.temperatureRadarMode === 'surface'
+                        ? 'gh-surface-elevated gh-accent font-semibold'
+                        : 'gh-text-secondary hover:gh-text-primary'
+                    ]"
+                  >
+                    Surface (1km)
+                  </button>
+                  <button
+                    type="button"
+                    @click="harvestStore.temperatureRadarMode = 'air'"
+                    :class="[
+                      'py-1 px-2 rounded-[5px] font-medium transition-colors text-center cursor-pointer',
+                      harvestStore.temperatureRadarMode === 'air'
+                        ? 'gh-surface-elevated gh-accent font-semibold'
+                        : 'gh-text-secondary hover:gh-text-primary'
+                    ]"
+                  >
+                    Surface Air
+                  </button>
                 </div>
-
-                <div v-if="wms.visible" class="flex items-center space-x-2 pt-0.5">
-                  <span class="text-[11px] gh-text-secondary">Opacity</span>
+                <div class="flex items-center space-x-2">
+                  <span class="text-[11px] gh-text-secondary">Thermal</span>
                   <input
-                    v-model.number="wms.opacity"
+                    v-model.number="harvestStore.temperatureRadarOpacity"
                     type="range"
                     min="0.1"
                     max="1.0"
                     step="0.05"
-                    class="flex-1 cursor-pointer h-1 rounded"
+                    aria-label="Thermal opacity"
+                    class="flex-1 cursor-pointer h-1.5 rounded"
                   />
-                  <span class="text-[11px] font-mono gh-text-primary w-8 text-right">
-                    {{ Math.round(wms.opacity * 100) }}%
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Section 5: Weather & Thermal -->
-            <div class="gh-surface-primary border gh-border rounded-[8px] p-3 space-y-2.5">
-              <div class="flex items-center justify-between pb-1.5 border-b gh-divider">
-                <span class="gh-label">Weather &amp; Thermal</span>
-                <span
-                  v-if="harvestStore.showTemperatureRadar"
-                  class="text-[12px] font-mono gh-warning"
-                >
-                  Active
-                </span>
-              </div>
-
-              <label class="flex items-center justify-between cursor-pointer py-0.5">
-                <span class="text-[13px] gh-text-primary">Temperature Layer</span>
-                <input
-                  v-model="harvestStore.showTemperatureRadar"
-                  type="checkbox"
-                  class="rounded cursor-pointer w-4 h-4"
-                />
-              </label>
-
-              <div
-                v-if="harvestStore.showTemperatureRadar"
-                class="grid grid-cols-2 gap-1 p-0.5 gh-surface-secondary rounded-[6px] border gh-border text-[12px]"
-              >
-                <button
-                  @click="harvestStore.temperatureRadarMode = 'surface'"
-                  :class="[
-                    'py-1 px-2 rounded-[5px] font-medium transition-colors text-center cursor-pointer',
-                    harvestStore.temperatureRadarMode === 'surface'
-                      ? 'gh-surface-elevated gh-accent font-semibold'
-                      : 'gh-text-secondary hover:gh-text-primary'
-                  ]"
-                >
-                  Surface (1km)
-                </button>
-                <button
-                  @click="harvestStore.temperatureRadarMode = 'air'"
-                  :class="[
-                    'py-1 px-2 rounded-[5px] font-medium transition-colors text-center cursor-pointer',
-                    harvestStore.temperatureRadarMode === 'air'
-                      ? 'gh-surface-elevated gh-accent font-semibold'
-                      : 'gh-text-secondary hover:gh-text-primary'
-                  ]"
-                >
-                  Surface Air
-                </button>
-              </div>
-
-              <div v-if="harvestStore.showTemperatureRadar" class="space-y-1 pt-1">
-                <div class="flex items-center justify-between text-[12px] gh-text-secondary">
-                  <span>Thermal Opacity</span>
-                  <span class="font-mono gh-text-primary font-semibold">
+                  <span class="text-[11px] font-mono gh-text-primary font-semibold w-8 text-right">
                     {{ Math.round(harvestStore.temperatureRadarOpacity * 100) }}%
                   </span>
                 </div>
-                <input
-                  v-model.number="harvestStore.temperatureRadarOpacity"
-                  type="range"
-                  min="0.1"
-                  max="1.0"
-                  step="0.05"
-                  class="w-full cursor-pointer h-1.5 rounded"
-                />
-              </div>
-
-              <label class="flex items-center justify-between cursor-pointer py-0.5 pt-1.5 border-t gh-divider">
-                <span class="text-[13px] gh-text-primary">Cloud Cover Mask (GIBS)</span>
-                <input
-                  v-model="harvestStore.showCloudCoverMap"
-                  type="checkbox"
-                  class="rounded cursor-pointer w-4 h-4"
-                />
-              </label>
-
-              <div v-if="harvestStore.showCloudCoverMap" class="space-y-1 pt-1">
-                <div class="flex items-center justify-between text-[12px] gh-text-secondary">
-                  <span>Cloud Opacity</span>
-                  <span class="font-mono gh-text-primary font-semibold">
-                    {{ Math.round(harvestStore.cloudCoverOpacity * 100) }}%
-                  </span>
-                </div>
+              </template>
+              <div v-if="harvestStore.showCloudCoverMap" class="flex items-center space-x-2">
+                <span class="text-[11px] gh-text-secondary">Clouds</span>
                 <input
                   v-model.number="harvestStore.cloudCoverOpacity"
                   type="range"
                   min="0.1"
                   max="1.0"
                   step="0.05"
-                  class="w-full cursor-pointer h-1.5 rounded"
+                  aria-label="Cloud cover opacity"
+                  class="flex-1 cursor-pointer h-1.5 rounded"
                 />
+                <span class="text-[11px] font-mono gh-text-primary font-semibold w-8 text-right">
+                  {{ Math.round(harvestStore.cloudCoverOpacity * 100) }}%
+                </span>
               </div>
-
-              <label class="flex items-center justify-between cursor-pointer py-0.5 pt-1.5 border-t gh-divider">
-                <div>
-                  <span class="text-[13px] gh-text-primary">Atmospheric Weather HUD</span>
-                  <div class="text-[11px] gh-text-muted">Click on map to inspect area weather</div>
-                </div>
-                <input
-                  v-model="harvestStore.showWeatherHud"
-                  type="checkbox"
-                  class="rounded cursor-pointer w-4 h-4"
-                />
-              </label>
             </div>
           </div>
         </section>
@@ -902,24 +1517,197 @@
           </div>
         </div>
 
-        <!-- Bottom Row: Google Earth Navigation Cluster (always clear of Right Dock panels) -->
-        <div class="flex items-end justify-end gap-2.5 mt-auto">
-          <!-- "View" Button (toggles docked View, Layers & Basemap Panel) -->
+        <!-- Bottom Row: Floating Map Legend (left) + Navigation Cluster (right) -->
+        <div class="flex items-end justify-between gap-2.5 mt-auto">
+          <!-- Bottom-Left: Collapsible On-Map Legend -->
+          <div v-if="hasActiveMapLegends" class="pointer-events-auto max-w-[268px] min-w-0">
+            <section
+              v-if="harvestStore.showMapLegend"
+              id="gh-map-legend-card"
+              aria-label="Map Legend"
+              class="gh-earth-drawer rounded-[11px] p-2.5 text-[11.5px] text-white space-y-2 max-h-[260px] overflow-y-auto"
+            >
+              <div class="flex items-center justify-between gap-2 pb-1 border-b border-white/15">
+                <span class="font-semibold text-[12px] tracking-wide text-white flex items-center gap-1.5">
+                  <svg aria-hidden="true" class="w-3.5 h-3.5 text-[#2DD4BF]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="6" cy="7" r="2" />
+                    <path stroke-linecap="round" d="M11 7h9M11 12h9M11 17h9" />
+                    <circle cx="6" cy="12" r="2" />
+                    <circle cx="6" cy="17" r="2" />
+                  </svg>
+                  <span>Legend</span>
+                </span>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    @click="openLegendEditor()"
+                    class="px-1.5 py-0.5 rounded-[5px] bg-white/10 hover:bg-white/20 text-[10.5px] text-[#2DD4BF] font-medium cursor-pointer"
+                    title="Edit layer legends and colors"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    @click="harvestStore.showMapLegend = false"
+                    class="p-0.5 rounded text-white/65 hover:text-white cursor-pointer"
+                    aria-label="Hide map legend"
+                    title="Hide legend"
+                  >
+                    <svg aria-hidden="true" class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Active Vector / Overlay Legends -->
+              <div v-if="activeVectorLegendItems.length > 0" class="space-y-1">
+                <div
+                  v-for="item in activeVectorLegendItems"
+                  :key="item.key"
+                  class="flex items-center gap-2"
+                >
+                  <span
+                    class="w-3 h-3 rounded-[3px] shrink-0 gh-legend-swatch border"
+                    :style="{
+                      backgroundColor: hexToRgba(item.color, 0.35),
+                      borderColor: item.color,
+                    }"
+                  ></span>
+                  <span class="text-white/90 truncate">{{ item.label }}</span>
+                </div>
+              </div>
+
+              <!-- Active WMS Layer Legends -->
+              <div
+                v-for="wms in activeWmsLegendItems"
+                :key="wms.id"
+                class="pt-1.5 border-t border-white/12 space-y-1"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-white truncate" :title="wms.legend.title">
+                    {{ wms.legend.title || wms.title }}
+                  </span>
+                  <span v-if="wms.legend.unit" class="text-[10px] font-mono text-white/65 shrink-0">
+                    {{ wms.legend.unit }}
+                  </span>
+                </div>
+
+                <!-- Gradient Bar -->
+                <template v-if="wms.legend.mode === 'gradient' && wms.legend.stops.length >= 2">
+                  <div
+                    class="h-2.5 w-full rounded-[4px] gh-legend-bar border border-white/20"
+                    :style="{ background: buildGradientCss(wms.legend.stops) }"
+                  ></div>
+                  <div class="flex items-center justify-between gap-1 text-[10px] font-mono text-white/75">
+                    <span class="truncate">{{ wms.legend.stops[0]?.label }}</span>
+                    <span
+                      v-if="wms.legend.stops.length > 2"
+                      class="truncate text-center"
+                    >
+                      {{ wms.legend.stops[Math.floor(wms.legend.stops.length / 2)]?.label }}
+                    </span>
+                    <span class="truncate text-right">{{ wms.legend.stops[wms.legend.stops.length - 1]?.label }}</span>
+                  </div>
+                </template>
+
+                <!-- Discrete Classes -->
+                <div v-else class="grid grid-cols-2 gap-x-2 gap-y-1">
+                  <div
+                    v-for="stop in wms.legend.stops"
+                    :key="stop.id"
+                    class="flex items-center gap-1.5 min-w-0"
+                  >
+                    <span
+                      class="w-2.5 h-2.5 rounded-[2px] shrink-0 gh-legend-swatch border border-white/25"
+                      :style="{ backgroundColor: stop.color }"
+                    ></span>
+                    <span class="text-[10.5px] text-white/85 truncate">{{ stop.label }}</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Active Thermal Radar Legend -->
+              <div
+                v-if="harvestStore.showTemperatureRadar && harvestStore.layerLegends.thermal.showInLegend"
+                class="pt-1.5 border-t border-white/12 space-y-1"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-white truncate">{{ harvestStore.layerLegends.thermal.label }}</span>
+                  <span v-if="harvestStore.layerLegends.thermal.unit" class="text-[10px] font-mono text-white/65">
+                    {{ harvestStore.layerLegends.thermal.unit }}
+                  </span>
+                </div>
+                <div
+                  class="h-2.5 w-full rounded-[4px] gh-legend-bar border border-white/20"
+                  :style="{ background: buildGradientCss(harvestStore.layerLegends.thermal.stops) }"
+                ></div>
+                <div class="flex items-center justify-between gap-1 text-[10px] font-mono text-white/75">
+                  <span v-for="s in harvestStore.layerLegends.thermal.stops" :key="s.id" class="truncate">{{ s.label }}</span>
+                </div>
+              </div>
+
+              <!-- Active Cloud Cover Legend -->
+              <div
+                v-if="harvestStore.showCloudCoverMap && harvestStore.layerLegends.clouds.showInLegend"
+                class="pt-1.5 border-t border-white/12 space-y-1"
+              >
+                <div class="flex items-center justify-between gap-2">
+                  <span class="font-medium text-white truncate">{{ harvestStore.layerLegends.clouds.label }}</span>
+                  <span v-if="harvestStore.layerLegends.clouds.unit" class="text-[10px] font-mono text-white/65">
+                    {{ harvestStore.layerLegends.clouds.unit }}
+                  </span>
+                </div>
+                <div
+                  class="h-2.5 w-full rounded-[4px] gh-legend-bar border border-white/20"
+                  :style="{ background: buildGradientCss(harvestStore.layerLegends.clouds.stops) }"
+                ></div>
+                <div class="flex items-center justify-between gap-1 text-[10px] font-mono text-white/75">
+                  <span v-for="s in harvestStore.layerLegends.clouds.stops" :key="s.id" class="truncate">{{ s.label }}</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- Collapsed Legend Re-open Pill -->
+            <button
+              v-else
+              type="button"
+              @click="harvestStore.showMapLegend = true"
+              class="h-[34px] px-3 rounded-[9px] gh-earth-nav-surface hover:border-[#2DD4BF]/70 flex items-center space-x-1.5 text-[12.5px] font-medium cursor-pointer"
+              title="Show Map Legend"
+            >
+              <svg aria-hidden="true" class="w-3.5 h-3.5 text-[#2DD4BF]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="6" cy="7" r="2" />
+                <path stroke-linecap="round" d="M11 7h9M11 12h9M11 17h9" />
+                <circle cx="6" cy="12" r="2" />
+                <circle cx="6" cy="17" r="2" />
+              </svg>
+              <span>Legend</span>
+            </button>
+          </div>
+          <div v-else></div>
+
+          <!-- Bottom-Right: Layers Button + Compass + Zoom -->
+          <div class="flex items-end gap-2.5">
+          <!-- "Layers" Button (Google Maps-style Map Layers Toggle) -->
           <button
             type="button"
             @click="harvestStore.toggleLayersDrawer()"
+            :aria-pressed="harvestStore.isLayersDrawerOpen"
+            :aria-expanded="harvestStore.isLayersDrawerOpen"
+            aria-controls="gh-map-layers-panel"
             :class="[
               'h-[36px] px-3.5 rounded-[9px] gh-earth-nav-surface flex items-center space-x-2 text-[13.5px] font-medium cursor-pointer pointer-events-auto',
               harvestStore.isLayersDrawerOpen ? 'border-[#2DD4BF] text-[#2DD4BF]' : 'hover:border-white/30 hover:text-white'
             ]"
-            title="Toggle View, Layers & Basemap Panel"
+            title="Map Layers — Add or remove layers on map"
           >
-            <svg class="w-4 h-4 shrink-0 text-[#2DD4BF]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg aria-hidden="true" class="w-4 h-4 shrink-0 text-[#2DD4BF]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3L3 8l9 5 9-5-9-5z" />
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 12.5l9 5 9-5" />
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 17l9 5 9-5" />
             </svg>
-            <span>View</span>
+            <span>Layers</span>
             <span
               v-if="totalActiveOverlayCount > 0"
               class="px-1.5 py-0.2 rounded-[4px] text-[11px] font-mono font-semibold bg-[#2DD4BF]/20 text-[#2DD4BF]"
@@ -972,6 +1760,7 @@
                 </svg>
               </button>
             </div>
+          </div>
           </div>
         </div>
       </div>
@@ -1272,10 +2061,13 @@ import Point from 'ol/geom/Point'
 import { fromExtent as polygonFromExtent } from 'ol/geom/Polygon'
 import { getLength, getDistance } from 'ol/sphere'
 import { fromLonLat, toLonLat, transformExtent } from 'ol/proj'
-import { useHarvestStore } from '../stores/harvestStore'
+import {
+  useHarvestStore,
+  LEGEND_COLOR_PALETTES,
+  type LayerLegendStop,
+} from '../stores/harvestStore'
 import { api } from '../services/api'
 import type { NasaGibsInfo, SearchResultItem } from '../types'
-import SearchableSelect, { type SelectOption } from './SearchableSelect.vue'
 
 const harvestStore = useHarvestStore()
 const mapContainer = ref<HTMLElement | null>(null)
@@ -1699,14 +2491,249 @@ const basemaps: BasemapOption[] = [
   },
 ]
 
-const basemapSelectOptions = computed<SelectOption[]>(() =>
-  basemaps.map((bm) => ({
-    value: bm.id,
-    label: bm.shortLabel,
-    sublabel: bm.description,
-    badge: bm.badge,
-  }))
+interface BasemapCardOption extends BasemapOption {
+  tileLabel: string
+  previewBg: string
+}
+
+const basemapCardMeta: Record<BasemapId, { tileLabel: string; previewBg: string }> = {
+  satellite: { tileLabel: 'Satellite', previewBg: 'linear-gradient(135deg, #1b4332 0%, #2d6a4f 45%, #40916c 100%)' },
+  osm: { tileLabel: 'Street', previewBg: 'linear-gradient(135deg, #e7e5d8 0%, #d9e6c3 60%, #bfdbfe 100%)' },
+  topo: { tileLabel: 'Terrain', previewBg: 'linear-gradient(135deg, #f3e8d2 0%, #d9c39e 55%, #b7d3a8 100%)' },
+  light: { tileLabel: 'Light', previewBg: 'linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%)' },
+  dark: { tileLabel: 'Dark', previewBg: 'linear-gradient(135deg, #0f172a 0%, #1e293b 100%)' },
+  gibs: { tileLabel: 'NASA Daily', previewBg: 'linear-gradient(135deg, #0c4a6e 0%, #0369a1 55%, #0ea5e9 100%)' },
+}
+
+const basemapOrder: BasemapId[] = ['satellite', 'osm', 'topo', 'light', 'dark', 'gibs']
+
+const basemapCards = computed<BasemapCardOption[]>(() =>
+  basemapOrder
+    .map((id) => {
+      const bm = basemaps.find((b) => b.id === id)
+      if (!bm) return null
+      return { ...bm, ...basemapCardMeta[id] }
+    })
+    .filter((item): item is BasemapCardOption => item !== null)
 )
+
+interface QuickLayerCatalogItem {
+  id: string
+  url: string
+  name: string
+  title: string
+  provider: string
+  version: string
+  styles: string
+  format: string
+  isLocalGeoServer: boolean
+  bbox?: number[]
+}
+
+const quickLayerPresets = ref<any[]>([])
+const isLoadingQuickPresets = ref(false)
+const showQuickAddCatalog = ref(true)
+const quickLayerFilter = ref<'curated' | 'geoserver' | 'all'>('curated')
+const quickLayerSearch = ref('')
+
+async function loadQuickLayerPresets() {
+  if (isLoadingQuickPresets.value || quickLayerPresets.value.length > 0) return
+  isLoadingQuickPresets.value = true
+  try {
+    quickLayerPresets.value = await api.getWmsPresets()
+  } catch (err) {
+    console.warn('Could not load quick WMS layer catalog:', err)
+  } finally {
+    isLoadingQuickPresets.value = false
+  }
+}
+
+const quickLayerItems = computed<QuickLayerCatalogItem[]>(() => {
+  const curated: QuickLayerCatalogItem[] = []
+  const localGs: QuickLayerCatalogItem[] = []
+  for (const service of quickLayerPresets.value) {
+    const isLocalGeoServer = service.id === 'geoharvest-local-geoserver'
+    const layers = service.default_layers || service.layers || []
+    for (const layer of layers) {
+      const cleanUrl = String(service.url || '').trim().split('?')[0]
+      const cleanName = String(layer.name || '').trim()
+      if (!cleanUrl || !cleanName) continue
+      const entry: QuickLayerCatalogItem = {
+        id: `${cleanUrl}__${cleanName}`,
+        url: service.url,
+        name: cleanName,
+        title: layer.title || cleanName,
+        provider: service.provider || service.name || 'OGC WMS',
+        version: service.version || '1.1.1',
+        styles: layer.styles || '',
+        format: layer.format || 'image/png',
+        isLocalGeoServer,
+        bbox: Array.isArray(layer.bbox) && layer.bbox.length === 4 ? layer.bbox : undefined,
+      }
+      if (isLocalGeoServer) {
+        localGs.push(entry)
+      } else {
+        curated.push(entry)
+      }
+    }
+  }
+  return [...curated, ...localGs]
+})
+
+const curatedQuickLayerCount = computed(
+  () => quickLayerItems.value.filter((i) => !i.isLocalGeoServer).length
+)
+const geoServerQuickLayerCount = computed(
+  () => quickLayerItems.value.filter((i) => i.isLocalGeoServer).length
+)
+
+const filteredQuickLayerItems = computed<QuickLayerCatalogItem[]>(() => {
+  const q = quickLayerSearch.value.trim().toLowerCase()
+  const base = quickLayerItems.value.filter((item) => {
+    if (quickLayerFilter.value === 'curated') return !item.isLocalGeoServer
+    if (quickLayerFilter.value === 'geoserver') return item.isLocalGeoServer
+    return true
+  })
+  if (!q) return base.slice(0, 30)
+  return base
+    .filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.name.toLowerCase().includes(q) ||
+        item.provider.toLowerCase().includes(q)
+    )
+    .slice(0, 30)
+})
+
+function isQuickLayerAdded(item: QuickLayerCatalogItem): boolean {
+  return harvestStore.activeWmsLayers.some((l) => l.id === item.id)
+}
+
+function toggleQuickWmsLayer(item: QuickLayerCatalogItem) {
+  if (isQuickLayerAdded(item)) {
+    harvestStore.removeWmsLayer(item.id)
+    return
+  }
+  harvestStore.addWmsLayer({
+    url: item.url,
+    name: item.name,
+    title: item.title,
+    version: item.version,
+    styles: item.styles,
+    format: item.format,
+    crs: 'EPSG:4326',
+    bbox: item.bbox,
+    opacity: 0.85,
+    zoomToBbox: Boolean(item.bbox),
+  })
+}
+
+function hideAllMapOverlays() {
+  harvestStore.showGeoServerCoverage = false
+  harvestStore.showHillshade = false
+  harvestStore.showGraticule = false
+  harvestStore.showTemperatureRadar = false
+  harvestStore.showCloudCoverMap = false
+  harvestStore.showSatelliteImagery = false
+  harvestStore.activeWmsLayers.forEach((layer) => {
+    layer.visible = false
+  })
+  if (props.rasterLayer) {
+    rasterVisible.value = false
+  }
+}
+
+watch(
+  () => harvestStore.isLayersDrawerOpen,
+  (isOpen) => {
+    if (isOpen) {
+      loadQuickLayerPresets()
+    }
+  },
+  { immediate: true }
+)
+
+const legendColorPalettes = LEGEND_COLOR_PALETTES
+const expandedWmsLegendId = ref<string | null>(null)
+const showLayerLegendsEditor = ref<boolean>(false)
+
+const vectorLegendEditorRows: Array<{
+  key: 'geoserver' | 'aoi' | 'footprints' | 'selectedScenes' | 'graticule'
+  fallback: string
+}> = [
+  { key: 'geoserver', fallback: 'Downloaded Areas (GeoServer)' },
+  { key: 'aoi', fallback: 'Target AOI Boundary' },
+  { key: 'footprints', fallback: 'Scene Footprints' },
+  { key: 'selectedScenes', fallback: 'Selected Scenes' },
+  { key: 'graticule', fallback: 'Coordinate Grid' },
+]
+
+function hexToRgba(hex: string, alpha: number): string {
+  const cleaned = (hex || '').trim().replace(/^#/, '')
+  let r = 56
+  let g = 189
+  let b = 248
+  if (cleaned.length === 3) {
+    r = parseInt(cleaned[0] + cleaned[0], 16)
+    g = parseInt(cleaned[1] + cleaned[1], 16)
+    b = parseInt(cleaned[2] + cleaned[2], 16)
+  } else if (cleaned.length === 6) {
+    r = parseInt(cleaned.slice(0, 2), 16)
+    g = parseInt(cleaned.slice(2, 4), 16)
+    b = parseInt(cleaned.slice(4, 6), 16)
+  }
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+    return `rgba(56, 189, 248, ${alpha})`
+  }
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`
+}
+
+function buildGradientCss(stops: LayerLegendStop[]): string {
+  if (!stops || stops.length === 0) return 'linear-gradient(to right, #1e3a8a, #2dd4bf)'
+  if (stops.length === 1) return stops[0].color
+  return `linear-gradient(to right, ${stops.map((s) => s.color).join(', ')})`
+}
+
+const activeVectorLegendItems = computed(() => {
+  const items: Array<{ key: string; label: string; color: string }> = []
+  const leg = harvestStore.layerLegends
+  if (harvestStore.showGeoServerCoverage && geoServerCoverageGroups.value.length > 0 && leg.geoserver.showInLegend) {
+    items.push({ key: 'geoserver', label: leg.geoserver.label || 'Downloaded Areas', color: leg.geoserver.color })
+  }
+  if (harvestStore.hasAoi && leg.aoi.showInLegend) {
+    items.push({ key: 'aoi', label: leg.aoi.label || 'Target AOI', color: leg.aoi.color })
+  }
+  if (harvestStore.showFootprintOutlines && harvestStore.searchResults.length > 0 && leg.footprints.showInLegend) {
+    items.push({ key: 'footprints', label: leg.footprints.label || 'Scene Footprints', color: leg.footprints.color })
+  }
+  if (harvestStore.showFootprintOutlines && harvestStore.selectedSceneIds.size > 0 && leg.selectedScenes.showInLegend) {
+    items.push({ key: 'selectedScenes', label: leg.selectedScenes.label || 'Selected Scenes', color: leg.selectedScenes.color })
+  }
+  if (harvestStore.showGraticule && leg.graticule.showInLegend) {
+    items.push({ key: 'graticule', label: leg.graticule.label || 'Coordinate Grid', color: leg.graticule.color })
+  }
+  return items
+})
+
+const activeWmsLegendItems = computed(() =>
+  harvestStore.activeWmsLayers.filter((l) => l.visible && l.legend?.enabled && l.legend.stops.length > 0)
+)
+
+const hasActiveMapLegends = computed(
+  () =>
+    activeVectorLegendItems.value.length > 0 ||
+    activeWmsLegendItems.value.length > 0 ||
+    (harvestStore.showTemperatureRadar && harvestStore.layerLegends.thermal.showInLegend) ||
+    (harvestStore.showCloudCoverMap && harvestStore.layerLegends.clouds.showInLegend)
+)
+
+function openLegendEditor() {
+  harvestStore.toggleLayersDrawer(true)
+  showLayerLegendsEditor.value = true
+  setTimeout(() => {
+    document.getElementById('gh-layer-legends-editor')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  }, 60)
+}
 
 const activeBasemapMeta = computed(() => {
   return basemaps.find((b) => b.id === activeBasemap.value) || basemaps[0]
@@ -1721,6 +2748,7 @@ let refTileLayer: TileLayer | null = null
 let cloudFractionLayer: TileLayer | null = null
 let graticuleLayer: Graticule | null = null
 let aoiSource: VectorSource = new VectorSource()
+let aoiLayer: VectorLayer | null = null
 let geoserverCoverageSource: VectorSource = new VectorSource()
 let geoserverCoverageLayer: VectorLayer | null = null
 let scenesSource: VectorSource = new VectorSource()
@@ -1867,15 +2895,14 @@ function getGeoServerCoverageStyle(feature: any): Style {
   const opacityScale = Math.max(0.2, Math.min(1.0, harvestStore.geoServerCoverageOpacity))
   const fillAlpha = (isHovered ? 0.28 : 0.13) * opacityScale
   const strokeAlpha = Math.min(1, (isHovered ? 1.0 : 0.92) * Math.max(0.55, opacityScale))
+  const baseHex = harvestStore.layerLegends.geoserver.color || '#38BDF8'
   return new Style({
     stroke: new Stroke({
-      color: isHovered
-        ? `rgba(125, 211, 252, ${strokeAlpha})`
-        : `rgba(56, 189, 248, ${strokeAlpha})`,
+      color: hexToRgba(baseHex, strokeAlpha),
       width: isHovered ? 2.5 : 2,
     }),
     fill: new Fill({
-      color: `rgba(56, 189, 248, ${fillAlpha.toFixed(3)})`,
+      color: hexToRgba(baseHex, Number(fillAlpha.toFixed(3))),
     }),
   })
 }
@@ -1905,21 +2932,65 @@ function syncGeoServerCoverageFeatures() {
   }
 }
 
-// Teal selection accent (#2DD4BF) stays easy to spot against satellite imagery
-const aoiStyle = new Style({
-  stroke: new Stroke({ color: '#2DD4BF', width: 2.5 }),
-  fill: new Fill({ color: 'rgba(45, 212, 191, 0.16)' }),
-})
+function getAoiStyle(): Style {
+  const c = harvestStore.layerLegends.aoi.color || '#2DD4BF'
+  return new Style({
+    stroke: new Stroke({ color: c, width: 2.5 }),
+    fill: new Fill({ color: hexToRgba(c, 0.16) }),
+  })
+}
 
-const sceneNormalStyle = new Style({
-  stroke: new Stroke({ color: 'rgba(214, 161, 43, 0.85)', width: 1.5, lineDash: [4, 4] }),
-  fill: new Fill({ color: 'rgba(214, 161, 43, 0.06)' }),
-})
+function getSceneNormalStyle(): Style {
+  const c = harvestStore.layerLegends.footprints.color || '#D6A12B'
+  return new Style({
+    stroke: new Stroke({ color: hexToRgba(c, 0.85), width: 1.5, lineDash: [4, 4] }),
+    fill: new Fill({ color: hexToRgba(c, 0.06) }),
+  })
+}
 
-const sceneSelectedStyle = new Style({
-  stroke: new Stroke({ color: '#2DD4BF', width: 2.5 }),
-  fill: new Fill({ color: 'rgba(45, 212, 191, 0.22)' }),
-})
+function getSceneSelectedStyle(): Style {
+  const c = harvestStore.layerLegends.selectedScenes.color || '#2DD4BF'
+  return new Style({
+    stroke: new Stroke({ color: c, width: 2.5 }),
+    fill: new Fill({ color: hexToRgba(c, 0.22) }),
+  })
+}
+
+function createGraticuleLayer(): Graticule {
+  const c = harvestStore.layerLegends.graticule.color || '#FFFFFF'
+  return new Graticule({
+    strokeStyle: new Stroke({
+      color: hexToRgba(c, 0.4),
+      width: 1.1,
+      lineDash: [2, 4],
+    }),
+    lonLabelStyle: new Text({
+      font: '11px "JetBrains Mono", ui-monospace, monospace',
+      textBaseline: 'bottom',
+      fill: new Fill({ color: c }),
+      stroke: new Stroke({ color: 'rgba(10, 17, 20, 0.85)', width: 3 }),
+    }),
+    latLabelStyle: new Text({
+      font: '11px "JetBrains Mono", ui-monospace, monospace',
+      textAlign: 'end',
+      fill: new Fill({ color: c }),
+      stroke: new Stroke({ color: 'rgba(10, 17, 20, 0.85)', width: 3 }),
+    }),
+    showLabels: true,
+    wrapX: false,
+    zIndex: 6,
+    visible: harvestStore.showGraticule,
+  })
+}
+
+function rebuildGraticuleLayer() {
+  if (!olMap) return
+  if (graticuleLayer) {
+    olMap.removeLayer(graticuleLayer)
+  }
+  graticuleLayer = createGraticuleLayer()
+  olMap.addLayer(graticuleLayer)
+}
 
 // Scenes that should have georeferenced raster imagery rendered
 const targetScenesToRender = computed<SearchResultItem[]>(() => {
@@ -1951,6 +3022,10 @@ const totalActiveOverlayCount = computed(
   () => (harvestStore.showSatelliteImagery ? renderedImageryCount.value : 0)
     + activeWmsCount.value
     + (harvestStore.showGeoServerCoverage && geoServerCoverageGroups.value.length > 0 ? 1 : 0)
+    + Number(harvestStore.showHillshade)
+    + Number(harvestStore.showGraticule)
+    + Number(harvestStore.showTemperatureRadar)
+    + Number(harvestStore.showCloudCoverMap)
     + Number(!!props.rasterLayer && rasterVisible.value)
 )
 
@@ -2007,19 +3082,9 @@ onMounted(() => {
   })
 
   // 6. Lat/Lon Coordinate Graticule (z: 6)
-  graticuleLayer = new Graticule({
-    strokeStyle: new Stroke({
-      color: 'rgba(255, 255, 255, 0.25)',
-      width: 1,
-      lineDash: [2, 4],
-    }),
-    showLabels: true,
-    wrapX: false,
-    zIndex: 6,
-    visible: harvestStore.showGraticule,
-  })
+  graticuleLayer = createGraticuleLayer()
 
-  // 6.5. Local GeoServer Downloaded Areas Overlay (Sky Blue, z: 6.5)
+  // 6.5. Local GeoServer Downloaded Areas Overlay (customizable legend color, z: 6.5)
   // Custom className keeps its canvas separate so ambient theme sampling only reads basemap pixels
   geoserverCoverageLayer = new VectorLayer({
     className: 'ol-layer-geoserver-coverage',
@@ -2038,9 +3103,9 @@ onMounted(() => {
       }
       const id = feature.getId() as string
       if (id && harvestStore.selectedSceneIds.has(id)) {
-        return sceneSelectedStyle
+        return getSceneSelectedStyle()
       }
-      return sceneNormalStyle
+      return getSceneNormalStyle()
     },
     zIndex: 7,
   })
@@ -2060,9 +3125,9 @@ onMounted(() => {
   })
 
   // 9. Target AOI Polygon (z: 10)
-  const aoiLayer = new VectorLayer({
+  aoiLayer = new VectorLayer({
     source: aoiSource,
-    style: aoiStyle,
+    style: () => getAoiStyle(),
     zIndex: 10,
   })
 
@@ -3054,6 +4119,7 @@ function updateWmsLayers() {
         ? cfg.bbox.join(',')
         : ''
 
+    const useCustomColors = Boolean(cfg.legend?.applyColorToMap && cfg.legend.stops && cfg.legend.stops.length >= 2)
     const wmsParams: Record<string, any> = {
       TARGET_URL: cfg.url,
       LAYERS: cfg.name,
@@ -3063,7 +4129,12 @@ function updateWmsLayers() {
       VERSION: '1.1.1',
       EXTENT_BBOX: extentBboxStr,
     }
+    if (useCustomColors) {
+      wmsParams.COLOR_RAMP = cfg.legend.stops.map((s) => s.color).join(',')
+      wmsParams.COLOR_MODE = cfg.legend.mode
+    }
 
+    const wmsParamsKey = JSON.stringify(wmsParams)
     let layer = activeWmsTileLayers.get(cfg.id)
     if (!layer) {
       layer = new TileLayer({
@@ -3076,10 +4147,21 @@ function updateWmsLayers() {
         opacity: cfg.opacity,
         visible: cfg.visible,
       })
+      layer.set('wmsParamsKey', wmsParamsKey)
       activeWmsTileLayers.set(cfg.id, layer)
       layersCollection.push(layer)
     } else {
-      layer.getSource()?.updateParams(wmsParams)
+      if (layer.get('wmsParamsKey') !== wmsParamsKey) {
+        layer.setSource(
+          new TileWMS({
+            url: '/api/wms/proxy',
+            projection: 'EPSG:4326',
+            params: wmsParams,
+            crossOrigin: 'anonymous',
+          })
+        )
+        layer.set('wmsParamsKey', wmsParamsKey)
+      }
       layer.setOpacity(cfg.opacity)
       layer.setVisible(cfg.visible)
     }
@@ -3090,6 +4172,23 @@ watch(
   () => harvestStore.activeWmsLayers,
   () => {
     updateWmsLayers()
+  },
+  { deep: true }
+)
+
+// Persist custom legend colors/labels and immediately re-style vector/graticule overlays
+let lastGraticuleColor = harvestStore.layerLegends.graticule.color
+watch(
+  () => harvestStore.layerLegends,
+  (legends) => {
+    harvestStore.saveLayerLegends()
+    geoserverCoverageLayer?.changed()
+    scenesLayer?.changed()
+    aoiLayer?.changed()
+    if (legends.graticule.color !== lastGraticuleColor) {
+      lastGraticuleColor = legends.graticule.color
+      rebuildGraticuleLayer()
+    }
   },
   { deep: true }
 )

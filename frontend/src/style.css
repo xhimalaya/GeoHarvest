@@ -604,42 +604,169 @@ textarea:focus,
 }
 
 .gh-sidebar-icon-btn {
-  width: 36px;
-  height: 36px;
+  min-inline-size: 36px;
+  min-block-size: 36px;
   border-radius: 9px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  color: rgba(232, 242, 240, 0.82);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid transparent;
+  color: rgba(232, 242, 240, 0.84);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   cursor: pointer;
-  transition: all 160ms ease;
   flex-shrink: 0;
 }
 
-.gh-sidebar-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.2);
-  color: #ffffff;
+@media (prefers-reduced-motion: no-preference) {
+  .gh-sidebar-icon-btn,
+  .gh-sidebar-discover-btn,
+  .gh-gmaps-layer-tile {
+    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 140ms ease;
+  }
 }
 
-.gh-sidebar-icon-btn-active {
-  background: rgba(45, 212, 191, 0.18) !important;
-  border-color: rgba(45, 212, 191, 0.75) !important;
+.gh-sidebar-icon-btn:focus-visible,
+.gh-sidebar-discover-btn:focus-visible,
+.gh-gmaps-layer-tile:focus-visible {
+  outline: 2px solid #2dd4bf;
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .gh-sidebar-icon-btn:hover {
+    background: rgba(255, 255, 255, 0.13);
+    border-color: rgba(255, 255, 255, 0.24);
+    color: #ffffff;
+  }
+}
+
+.gh-sidebar-icon-btn-active,
+.gh-sidebar-icon-btn[aria-pressed="true"] {
+  background: rgba(45, 212, 191, 0.2) !important;
+  border-color: rgba(45, 212, 191, 0.8) !important;
   color: #2dd4bf !important;
-  box-shadow: 0 0 12px rgba(45, 212, 191, 0.22);
+  box-shadow: 0 0 12px rgba(45, 212, 191, 0.24);
+}
+
+/* Distinct circular pill style for Discovery Catalogue & Discovered Scenes Queue */
+.gh-sidebar-discover-btn {
+  min-inline-size: 36px;
+  min-block-size: 36px;
+  border-radius: 9999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  color: rgba(253, 224, 155, 0.92);
+  background: linear-gradient(145deg, rgba(229, 175, 53, 0.16), rgba(229, 175, 53, 0.06));
+  border: 1px solid rgba(229, 175, 53, 0.36);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+@media (hover: hover) {
+  .gh-sidebar-discover-btn:hover {
+    background: linear-gradient(145deg, rgba(229, 175, 53, 0.28), rgba(229, 175, 53, 0.14));
+    border-color: rgba(246, 206, 107, 0.72);
+    color: #fff6db;
+  }
+}
+
+.gh-sidebar-discover-btn-active,
+.gh-sidebar-discover-btn[aria-pressed="true"] {
+  background: linear-gradient(145deg, rgba(229, 175, 53, 0.34), rgba(229, 175, 53, 0.18)) !important;
+  border-color: #f4c553 !important;
+  color: #fff3cc !important;
+  box-shadow: 0 0 14px rgba(229, 175, 53, 0.32);
 }
 
 .gh-sidebar-icon-btn-danger {
   color: rgba(253, 164, 175, 0.9);
 }
 
-.gh-sidebar-icon-btn-danger:hover {
-  background: rgba(244, 63, 94, 0.2);
-  border-color: rgba(244, 63, 94, 0.55);
-  color: #fecdd3;
+@media (hover: hover) {
+  .gh-sidebar-icon-btn-danger:hover {
+    background: rgba(244, 63, 94, 0.2);
+    border-color: rgba(244, 63, 94, 0.55);
+    color: #fecdd3;
+  }
+}
+
+/* Google Maps-style Layer Picker Tiles */
+.gh-gmaps-layer-tile {
+  position: relative;
+  border-radius: 10px;
+  border: 1.5px solid var(--gh-border);
+  background: var(--gh-surface-secondary);
+  cursor: pointer;
+  text-align: center;
+}
+
+@media (hover: hover) {
+  .gh-gmaps-layer-tile:hover {
+    border-color: rgba(45, 212, 191, 0.55);
+    background: var(--gh-surface-primary);
+  }
+}
+
+.gh-gmaps-layer-tile[aria-pressed="true"] {
+  border-color: #14b8a6;
+  background: rgba(20, 184, 166, 0.12);
+  box-shadow: 0 0 0 1px rgba(20, 184, 166, 0.25);
+}
+
+.gh-gmaps-layer-tile-sky[aria-pressed="true"] {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.3);
+}
+
+@media (forced-colors: active) {
+  .gh-sidebar-icon-btn[aria-pressed="true"],
+  .gh-sidebar-discover-btn[aria-pressed="true"],
+  .gh-gmaps-layer-tile[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* Legend color picker swatch & gradient bars (color is essential info) */
+.gh-color-swatch-input {
+  inline-size: 24px;
+  block-size: 24px;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 2px;
+  border-radius: 6px;
+  border: 1px solid var(--gh-border-strong, rgba(148, 163, 184, 0.45));
+  background: var(--gh-surface-primary);
+  cursor: pointer;
+  forced-color-adjust: none;
+  flex-shrink: 0;
+}
+
+.gh-color-swatch-input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.gh-color-swatch-input::-webkit-color-swatch {
+  border: none;
+  border-radius: 3px;
+}
+
+.gh-color-swatch-input::-moz-color-swatch {
+  border: none;
+  border-radius: 3px;
+}
+
+.gh-color-swatch-input:focus-visible {
+  outline: 2px solid #2dd4bf;
+  outline-offset: 2px;
+}
+
+.gh-legend-bar,
+.gh-legend-swatch {
+  forced-color-adjust: none;
 }
 
 .no-scrollbar::-webkit-scrollbar {

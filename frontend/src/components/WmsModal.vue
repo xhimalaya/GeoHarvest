@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, onMounted, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { transformExtent } from 'ol/proj'
 import { Globe, X, Search, Download, FolderUp } from 'lucide-vue-next'
 import { api } from '../services/api'
 import { useHarvestStore } from '../stores/harvestStore'
@@ -125,10 +126,12 @@ function parseWmsUrlInstant(rawInput: string) {
 
     const vendorQs = vendorSearch.toString()
     const baseUrl = `${u.origin}${u.pathname}${vendorQs ? '?' + vendorQs : ''}`
+    const prevBaseUrl = configBaseUrl.value
     const hasQuery = Object.keys(ciParams).length > 0
     const version = ciParams['version'] || (ciParams['srs'] ? '1.1.1' : '1.3.0')
     const layers = ciParams['layers'] || ciParams['layer'] || ''
     const styles = ciParams['styles'] || ciParams['style'] || ''
+    const rawCrs = (ciParams['crs'] || ciParams['srs'] || 'EPSG:4326').toUpperCase()
     const crs = 'EPSG:4326'
     const format = ciParams['format'] || 'image/png'
     const transparent = (ciParams['transparent'] || 'true').toLowerCase() !== 'false'
@@ -142,7 +145,24 @@ function parseWmsUrlInstant(rawInput: string) {
         .map((s) => parseFloat(s.trim()))
         .filter((n) => !Number.isNaN(n))
       if (parts.length === 4) {
-        bbox = parts
+        if (rawCrs === 'EPSG:3857' || rawCrs === 'EPSG:900913') {
+          const transformed = transformExtent(parts, 'EPSG:3857', 'EPSG:4326')
+          if (transformed.every((n) => Number.isFinite(n))) {
+            bbox = transformed
+          }
+        } else if (
+          version === '1.3.0' &&
+          rawCrs === 'EPSG:4326' &&
+          Math.abs(parts[0]) <= 90 &&
+          Math.abs(parts[2]) <= 90 &&
+          parts[0] < parts[2] &&
+          parts[1] < parts[3]
+        ) {
+          // OGC WMS 1.3.0 EPSG:4326 uses lat,lon order; normalize to [minLon, minLat, maxLon, maxLat]
+          bbox = [parts[1], parts[0], parts[3], parts[2]]
+        } else {
+          bbox = parts
+        }
       }
     }
 
@@ -168,7 +188,13 @@ function parseWmsUrlInstant(rawInput: string) {
     // Sync editable form fields
     configBaseUrl.value = baseUrl
     customVersion.value = version
-    if (layers) configLayer.value = layers
+    if (baseUrl !== prevBaseUrl) {
+      configLayer.value = layers
+      capabilitiesResult.value = null
+      capabilitiesError.value = null
+    } else if (layers) {
+      configLayer.value = layers
+    }
     configStyles.value = styles
     configFormat.value = format
     if (ciParams['width']) exportWidth.value = width
@@ -219,6 +245,23 @@ const activeExportBbox = computed<number[]>(() => {
     return harvestStore.aoiAnalysis.bbox
   }
   return customBbox.value
+})
+
+const customAddBbox = computed<number[] | undefined>(() => {
+  if (aoiSourceMode.value === 'url_bbox') {
+    if (detectedConfig.value?.bbox?.length === 4) {
+      return customBbox.value
+    }
+    const trimmedLayer = configLayer.value.trim()
+    const matchedCap = capabilitiesResult.value?.layers?.find(
+      (l: any) => l.name === trimmedLayer
+    )
+    if (isRegionalExtent(matchedCap?.bbox)) {
+      return matchedCap.bbox
+    }
+    return undefined
+  }
+  return activeExportBbox.value
 })
 
 const activeExportGeometry = computed<any>(() => {
@@ -377,6 +420,11 @@ function addLayerToMap(
   bbox?: number[],
   useFormExtentFallback: boolean = false
 ) {
+  const trimmedUrl = (url || '').trim()
+  const trimmedLayer = (layerName || '').trim()
+  const trimmedTitle = (layerTitle || trimmedLayer).trim()
+  if (!trimmedUrl || !trimmedLayer) return
+
   let targetBbox: number[] | undefined
   if (isRegionalExtent(bbox)) {
     targetBbox = bbox
@@ -387,9 +435,9 @@ function addLayerToMap(
   }
 
   harvestStore.addWmsLayer({
-    url,
-    name: layerName,
-    title: layerTitle,
+    url: trimmedUrl,
+    name: trimmedLayer,
+    title: trimmedTitle,
     version,
     styles,
     format,
@@ -398,11 +446,11 @@ function addLayerToMap(
     opacity: 0.85,
     zoomToBbox: Boolean(targetBbox),
   })
-  exportMessage.value = `Added WMS layer "${layerTitle}" (${layerName}) to Map Canvas.`
+  exportMessage.value = `Added WMS layer "${trimmedTitle}" (${trimmedLayer}) to Map Canvas.`
   exportDownloadUrl.value = null
 
-  if (router.currentRoute.value.path !== '/harvest') {
-    router.push('/harvest')
+  if (router.currentRoute.value.path !== '/') {
+    router.push('/')
   }
   close()
 }
@@ -411,15 +459,15 @@ function viewActiveLayerOnMap(layer: { bbox?: number[] }) {
   if (isRegionalExtent(layer.bbox)) {
     harvestStore.triggerMapCommand('ZoomToBBox', layer.bbox)
   }
-  if (router.currentRoute.value.path !== '/harvest') {
-    router.push('/harvest')
+  if (router.currentRoute.value.path !== '/') {
+    router.push('/')
   }
   close()
 }
 
 function isLayerOnMap(url: string, layerName: string): boolean {
-  const cleanUrl = url.split('?')[0]
-  const id = `${cleanUrl}__${layerName}`
+  const cleanUrl = (url || '').trim().split('?')[0]
+  const id = `${cleanUrl}__${(layerName || '').trim()}`
   return harvestStore.activeWmsLayers.some((l) => l.id === id)
 }
 
@@ -835,8 +883,8 @@ onMounted(() => {
 
                 <div class="col-span-2 sm:col-span-4 flex flex-wrap gap-2 justify-end">
                   <button
-                    @click="addLayerToMap(configBaseUrl || customUrl, configLayer, configLayer, customVersion, configStyles, configFormat, activeExportBbox, true)"
-                    :disabled="!configLayer"
+                    @click="addLayerToMap(configBaseUrl || customUrl, configLayer, configLayer, customVersion, configStyles, configFormat, customAddBbox, aoiSourceMode !== 'url_bbox')"
+                    :disabled="!configLayer.trim()"
                     class="px-3.5 py-2 gh-btn-primary text-[12.5px] cursor-pointer"
                   >
                     {{ isLayerOnMap(configBaseUrl || customUrl, configLayer) ? 'View on Map (Zoom)' : '+ Add Layer to Map' }}

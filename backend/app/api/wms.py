@@ -30,7 +30,7 @@ def _rewrite_internal_geoserver_url(url: str) -> str:
     """Translate public host GeoServer URLs to internal Docker network URLs when running inside Compose."""
     pub = (settings.geoserver_public_url or "").rstrip("/")
     internal = (settings.geoserver_url or "").rstrip("/")
-    if pub and internal and pub != internal and url.startswith(pub):
+    if pub and internal and pub != internal and (url == pub or url.startswith(f"{pub}/") or url.startswith(f"{pub}?")):
         return internal + url[len(pub):]
     return url
 
@@ -348,7 +348,20 @@ def parse_wms_url_config(raw_url: str) -> Dict[str, Any]:
         try:
             parts = [float(x.strip()) for x in ci_params["bbox"].split(",") if x.strip()]
             if len(parts) == 4:
-                bbox = parts
+                crs_upper = crs.upper()
+                if crs_upper in ("EPSG:3857", "EPSG:900913"):
+                    bbox = list(transform_bounds("EPSG:3857", "EPSG:4326", *parts))
+                elif (
+                    version == "1.3.0"
+                    and crs_upper == "EPSG:4326"
+                    and abs(parts[0]) <= 90
+                    and abs(parts[2]) <= 90
+                    and parts[0] < parts[2]
+                    and parts[1] < parts[3]
+                ):
+                    bbox = [parts[1], parts[0], parts[3], parts[2]]
+                else:
+                    bbox = parts
         except Exception:
             bbox = None
 
@@ -550,6 +563,63 @@ def _synthesize_wms_tile_png(
     return buf.getvalue()
 
 
+def _parse_hex_color_ramp(raw: str) -> List[tuple[int, int, int]]:
+    """Parse a comma-separated list of hex colors into RGB tuples (2-12 stops)."""
+    if not raw:
+        return []
+    stops: List[tuple[int, int, int]] = []
+    for token in raw.split(","):
+        cleaned = token.strip().lstrip("#")
+        if len(cleaned) == 3:
+            cleaned = "".join(ch * 2 for ch in cleaned)
+        if len(cleaned) == 6:
+            try:
+                stops.append((int(cleaned[0:2], 16), int(cleaned[2:4], 16), int(cleaned[4:6], 16)))
+            except ValueError:
+                continue
+    return stops[:12]
+
+
+def _recolor_png_with_ramp(
+    raw_bytes: bytes,
+    rgb_stops: List[tuple[int, int, int]],
+    mode: str = "gradient",
+) -> bytes:
+    """Remap visible tile pixels onto a user-defined legend palette while preserving alpha."""
+    if len(rgb_stops) < 2:
+        return raw_bytes
+    with Image.open(io.BytesIO(raw_bytes)) as img:
+        rgba = np.array(img.convert("RGBA"), dtype=np.uint8)
+    alpha = rgba[..., 3]
+    visible = alpha > 0
+    if not np.any(visible):
+        return raw_bytes
+
+    lum = (
+        0.299 * rgba[..., 0].astype(np.float32)
+        + 0.587 * rgba[..., 1].astype(np.float32)
+        + 0.114 * rgba[..., 2].astype(np.float32)
+    ) / 255.0
+
+    out = np.zeros_like(rgba)
+    out[..., 3] = alpha
+    n = len(rgb_stops)
+    if mode == "discrete":
+        idx = np.clip((lum * n).astype(np.int32), 0, n - 1)
+        lut = np.array(rgb_stops, dtype=np.uint8)
+        out[..., :3] = lut[idx]
+    else:
+        stop_x = np.linspace(0.0, 1.0, n, dtype=np.float32)
+        for ch in range(3):
+            stop_y = np.array([c[ch] for c in rgb_stops], dtype=np.float32)
+            out[..., ch] = np.clip(np.interp(lum, stop_x, stop_y), 0, 255).astype(np.uint8)
+
+    out[~visible, :3] = 0
+    buf = io.BytesIO()
+    Image.fromarray(out, mode="RGBA").save(buf, format="PNG")
+    return buf.getvalue()
+
+
 @router.get("/proxy")
 async def proxy_wms_getmap(request: Request):
     """
@@ -576,6 +646,8 @@ async def proxy_wms_getmap(request: Request):
     if version not in {"1.1.1", "1.3.0"}:
         raise HTTPException(status_code=400, detail="WMS version must be 1.1.1 or 1.3.0.")
     strict = ci_params.get("strict", "").lower() in {"1", "true", "yes"}
+    color_ramp_stops = _parse_hex_color_ramp(ci_params.get("color_ramp") or "")
+    color_mode = "discrete" if (ci_params.get("color_mode") or "").lower() == "discrete" else "gradient"
     crs_key = "CRS" if version == "1.3.0" else "SRS"
     crs = ci_params.get(crs_key.lower()) or ci_params.get("srs") or ci_params.get("crs") or "EPSG:4326"
     if version == "1.1.1" and crs.upper() == "CRS:84":
@@ -650,8 +722,12 @@ async def proxy_wms_getmap(request: Request):
                                 raise ValueError(f"Upstream WMS returned a {image.width}×{image.height} image for a {width}×{height} request.")
                             media_type = Image.MIME.get(image.format, media_type)
                             image.verify()
+                    out_bytes = resp.content
+                    if len(color_ramp_stops) >= 2:
+                        out_bytes = _recolor_png_with_ramp(out_bytes, color_ramp_stops, color_mode)
+                        media_type = "image/png"
                     return Response(
-                        content=resp.content,
+                        content=out_bytes,
                         media_type=media_type,
                         headers={"Cache-Control": "public, max-age=300", "X-GeoHarvest-WMS-Source": "upstream"},
                     )
@@ -676,6 +752,8 @@ async def proxy_wms_getmap(request: Request):
         tile_bbox=tile_bbox,
         extent_bbox=extent_bbox,
     )
+    if len(color_ramp_stops) >= 2:
+        fallback_png = _recolor_png_with_ramp(fallback_png, color_ramp_stops, color_mode)
     return Response(
         content=fallback_png,
         media_type="image/png",
@@ -861,7 +939,10 @@ async def fetch_wms_capabilities(req: WmsCapabilitiesRequest):
             "auto_detected": True,
         }
         if existing_idx is not None:
-            merged = {**layers.pop(existing_idx), **det_entry}
+            existing_layer = layers.pop(existing_idx)
+            merged = {**existing_layer, **det_entry}
+            if not det_entry.get("bbox") and existing_layer.get("bbox"):
+                merged["bbox"] = existing_layer["bbox"]
             layers.insert(0, merged)
         else:
             layers.insert(0, det_entry)

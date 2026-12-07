@@ -18,6 +18,10 @@ const router = createRouter({
       component: HarvestView,
     },
     {
+      path: '/harvest',
+      redirect: '/',
+    },
+    {
       path: '/earthengine',
       name: 'earthengine',
       component: EarthEngineView,

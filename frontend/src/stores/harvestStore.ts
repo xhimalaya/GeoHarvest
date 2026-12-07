@@ -15,6 +15,202 @@ import type {
 
 let latestWeatherRequestId = 0
 
+export interface LayerLegendStop {
+  id: string
+  color: string
+  label: string
+}
+
+export interface WmsLayerLegend {
+  enabled: boolean
+  title: string
+  unit: string
+  mode: 'gradient' | 'discrete'
+  applyColorToMap: boolean
+  stops: LayerLegendStop[]
+}
+
+export interface VectorLegendStyle {
+  label: string
+  color: string
+  showInLegend: boolean
+}
+
+export interface RampLegendStyle {
+  label: string
+  unit: string
+  showInLegend: boolean
+  stops: LayerLegendStop[]
+}
+
+export interface LayerLegendStyles {
+  geoserver: VectorLegendStyle
+  aoi: VectorLegendStyle
+  footprints: VectorLegendStyle
+  selectedScenes: VectorLegendStyle
+  graticule: VectorLegendStyle
+  thermal: RampLegendStyle
+  clouds: RampLegendStyle
+}
+
+export const LEGEND_COLOR_PALETTES: Array<{ name: string; colors: string[] }> = [
+  { name: 'Terrain', colors: ['#1e3a8a', '#16a34a', '#eab308', '#b45309', '#f8fafc'] },
+  { name: 'Viridis', colors: ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'] },
+  { name: 'Thermal', colors: ['#1d4ed8', '#06b6d4', '#facc15', '#f97316', '#dc2626'] },
+  { name: 'Snow & Ice', colors: ['#0f172a', '#0284c7', '#38bdf8', '#bae6fd', '#f8fafc'] },
+  { name: 'Ocean', colors: ['#082f49', '#0369a1', '#0ea5e9', '#67e8f9', '#ecfeff'] },
+  { name: 'NDVI', colors: ['#8c510a', '#d8b365', '#f6e8c3', '#5ab4ac', '#01665e'] },
+  { name: 'Land Cover', colors: ['#2563eb', '#16a34a', '#ca8a04', '#dc2626', '#e2e8f0'] },
+]
+
+function makeStopId(prefix: string, idx: number): string {
+  return `${prefix}_${idx}_${Math.random().toString(36).slice(2, 6)}`
+}
+
+export function createDefaultLayerLegends(): LayerLegendStyles {
+  return {
+    geoserver: { label: 'Downloaded Areas (GeoServer)', color: '#38BDF8', showInLegend: true },
+    aoi: { label: 'Target AOI Boundary', color: '#2DD4BF', showInLegend: true },
+    footprints: { label: 'Scene Footprints', color: '#D6A12B', showInLegend: true },
+    selectedScenes: { label: 'Selected Scenes', color: '#2DD4BF', showInLegend: true },
+    graticule: { label: 'Coordinate Grid', color: '#FFFFFF', showInLegend: true },
+    thermal: {
+      label: 'Temperature Radar',
+      unit: '°C',
+      showInLegend: true,
+      stops: [
+        { id: 'th_0', color: '#1d4ed8', label: '-20°' },
+        { id: 'th_1', color: '#06b6d4', label: '0°' },
+        { id: 'th_2', color: '#facc15', label: '20°' },
+        { id: 'th_3', color: '#f97316', label: '32°' },
+        { id: 'th_4', color: '#dc2626', label: '45°+' },
+      ],
+    },
+    clouds: {
+      label: 'Cloud Cover (GIBS)',
+      unit: '%',
+      showInLegend: true,
+      stops: [
+        { id: 'cl_0', color: '#0f172a', label: '0%' },
+        { id: 'cl_1', color: '#64748b', label: '50%' },
+        { id: 'cl_2', color: '#f8fafc', label: '100%' },
+      ],
+    },
+  }
+}
+
+function loadLayerLegends(): LayerLegendStyles {
+  const defaults = createDefaultLayerLegends()
+  if (typeof localStorage === 'undefined') return defaults
+  try {
+    const raw = localStorage.getItem('geoharvest_layer_legends_v1')
+    if (!raw) return defaults
+    const parsed = JSON.parse(raw)
+    return {
+      geoserver: { ...defaults.geoserver, ...(parsed?.geoserver || {}) },
+      aoi: { ...defaults.aoi, ...(parsed?.aoi || {}) },
+      footprints: { ...defaults.footprints, ...(parsed?.footprints || {}) },
+      selectedScenes: { ...defaults.selectedScenes, ...(parsed?.selectedScenes || {}) },
+      graticule: { ...defaults.graticule, ...(parsed?.graticule || {}) },
+      thermal: {
+        ...defaults.thermal,
+        ...(parsed?.thermal || {}),
+        stops: Array.isArray(parsed?.thermal?.stops) && parsed.thermal.stops.length >= 2
+          ? parsed.thermal.stops
+          : defaults.thermal.stops,
+      },
+      clouds: {
+        ...defaults.clouds,
+        ...(parsed?.clouds || {}),
+        stops: Array.isArray(parsed?.clouds?.stops) && parsed.clouds.stops.length >= 2
+          ? parsed.clouds.stops
+          : defaults.clouds.stops,
+      },
+    }
+  } catch {
+    return defaults
+  }
+}
+
+export function createDefaultWmsLegend(title: string, layerName: string): WmsLayerLegend {
+  const key = `${title} ${layerName}`.toLowerCase()
+  const cleanTitle = (title || layerName || 'WMS Layer').trim()
+  if (/lulc|land.?cover|class|thematic/.test(key)) {
+    return {
+      enabled: true,
+      title: cleanTitle,
+      unit: '',
+      mode: 'discrete',
+      applyColorToMap: false,
+      stops: [
+        { id: makeStopId('lc', 0), color: '#2563eb', label: 'Water' },
+        { id: makeStopId('lc', 1), color: '#16a34a', label: 'Vegetation' },
+        { id: makeStopId('lc', 2), color: '#eab308', label: 'Cropland / Barren' },
+        { id: makeStopId('lc', 3), color: '#dc2626', label: 'Built-up' },
+        { id: makeStopId('lc', 4), color: '#e2e8f0', label: 'Snow / Ice' },
+      ],
+    }
+  }
+  if (/bathym|gebco|ocean|sea/.test(key)) {
+    return {
+      enabled: true,
+      title: cleanTitle,
+      unit: 'm',
+      mode: 'gradient',
+      applyColorToMap: false,
+      stops: [
+        { id: makeStopId('ba', 0), color: '#082f49', label: '-6000' },
+        { id: makeStopId('ba', 1), color: '#0284c7', label: '-1000' },
+        { id: makeStopId('ba', 2), color: '#67e8f9', label: '0' },
+        { id: makeStopId('ba', 3), color: '#16a34a', label: '+1500' },
+        { id: makeStopId('ba', 4), color: '#f8fafc', label: '+5000' },
+      ],
+    }
+  }
+  if (/dsm|dem|srtm|elev|topo|relief/.test(key)) {
+    return {
+      enabled: true,
+      title: cleanTitle,
+      unit: 'm',
+      mode: 'gradient',
+      applyColorToMap: false,
+      stops: [
+        { id: makeStopId('el', 0), color: '#16a34a', label: 'Low' },
+        { id: makeStopId('el', 1), color: '#eab308', label: 'Mid' },
+        { id: makeStopId('el', 2), color: '#ea580c', label: 'High' },
+        { id: makeStopId('el', 3), color: '#f8fafc', label: 'Peak / Snow' },
+      ],
+    }
+  }
+  if (/ndvi|veg|chlor/.test(key)) {
+    return {
+      enabled: true,
+      title: cleanTitle,
+      unit: 'NDVI',
+      mode: 'gradient',
+      applyColorToMap: false,
+      stops: [
+        { id: makeStopId('nv', 0), color: '#8c510a', label: '-0.2' },
+        { id: makeStopId('nv', 1), color: '#f6e8c3', label: '0.2' },
+        { id: makeStopId('nv', 2), color: '#5ab4ac', label: '0.5' },
+        { id: makeStopId('nv', 3), color: '#01665e', label: '0.9' },
+      ],
+    }
+  }
+  return {
+    enabled: true,
+    title: cleanTitle,
+    unit: '',
+    mode: 'gradient',
+    applyColorToMap: false,
+    stops: [
+      { id: makeStopId('wm', 0), color: '#440154', label: 'Low' },
+      { id: makeStopId('wm', 1), color: '#21918c', label: 'Mid' },
+      { id: makeStopId('wm', 2), color: '#fde725', label: 'High' },
+    ],
+  }
+}
+
 function normalizeLatLon(lat: number, lon: number): { lat: number; lon: number } {
   const normLat = Math.max(-90, Math.min(90, lat))
   const normLon = ((((lon + 180) % 360) + 360) % 360) - 180
@@ -180,6 +376,8 @@ export const useHarvestStore = defineStore('harvest', {
     harvestShowAllSteps: false,
     activeProcessingTool: 'clip' as 'clip' | 'mosaic' | 'stack' | 'index' | 'terrain' | 'reproject' | 'stats',
     isWmsModalOpen: false,
+    showMapLegend: true,
+    layerLegends: loadLayerLegends(),
     activeWmsLayers: [] as Array<{
       id: string
       name: string
@@ -192,6 +390,7 @@ export const useHarvestStore = defineStore('harvest', {
       bbox?: number[]
       opacity: number
       visible: boolean
+      legend: WmsLayerLegend
     }>,
     mapCommand: null as { type: string; payload?: any; timestamp: number } | null,
   }),
@@ -1401,8 +1600,11 @@ export const useHarvestStore = defineStore('harvest', {
         b[1] < b[3] &&
         (b[2] - b[0] < 300 || b[3] - b[1] < 140)
 
+      const cleanName = (layer.name || '').trim()
+      if (!cleanUrl || !cleanName) return
+
       const normalizedBbox = isRegionalBbox(layer.bbox) ? [...layer.bbox!] : undefined
-      const id = layer.id || `${cleanUrl.split('?')[0]}__${layer.name}`
+      const id = layer.id || `${cleanUrl.split('?')[0]}__${cleanName}`
       const existing = this.activeWmsLayers.find((l) => l.id === id)
       if (existing) {
         existing.visible = true
@@ -1419,8 +1621,8 @@ export const useHarvestStore = defineStore('harvest', {
       }
       this.activeWmsLayers.push({
         id,
-        name: layer.name,
-        title: layer.title || layer.name,
+        name: cleanName,
+        title: (layer.title || cleanName).trim(),
         url: cleanUrl,
         version: layer.version || '1.1.1',
         styles: layer.styles || '',
@@ -1429,6 +1631,7 @@ export const useHarvestStore = defineStore('harvest', {
         bbox: normalizedBbox,
         opacity: layer.opacity ?? 0.85,
         visible: true,
+        legend: createDefaultWmsLegend(layer.title || cleanName, cleanName),
       })
       if (normalizedBbox && layer.zoomToBbox) {
         this.triggerMapCommand('ZoomToBBox', normalizedBbox)
@@ -1444,6 +1647,89 @@ export const useHarvestStore = defineStore('harvest', {
       if (l) {
         l.visible = !l.visible
       }
+    },
+
+    saveLayerLegends() {
+      if (typeof localStorage === 'undefined') return
+      try {
+        localStorage.setItem('geoharvest_layer_legends_v1', JSON.stringify(this.layerLegends))
+      } catch {
+        // Ignore quota errors
+      }
+    },
+
+    resetLayerLegends() {
+      this.layerLegends = createDefaultLayerLegends()
+      this.saveLayerLegends()
+    },
+
+    applyPaletteToWmsLegend(layerId: string, colors: string[], applyToMap?: boolean) {
+      const target = this.activeWmsLayers.find((l) => l.id === layerId)
+      if (!target || !colors.length) return
+      const existing = target.legend.stops
+      const firstLabel = existing[0]?.label || 'Low'
+      const lastLabel = existing[existing.length - 1]?.label || 'High'
+      const sameLength = existing.length === colors.length
+      target.legend.stops = colors.map((color, idx) => ({
+        id: existing[idx]?.id || makeStopId('pal', idx),
+        color,
+        label: sameLength
+          ? existing[idx].label
+          : idx === 0
+            ? firstLabel
+            : idx === colors.length - 1
+              ? lastLabel
+              : idx === Math.floor(colors.length / 2)
+                ? 'Mid'
+                : `Level ${idx + 1}`,
+      }))
+      if (typeof applyToMap === 'boolean') {
+        target.legend.applyColorToMap = applyToMap
+      }
+    },
+
+    addWmsLegendStop(layerId: string, color: string = '#2DD4BF', label: string = '') {
+      const target = this.activeWmsLayers.find((l) => l.id === layerId)
+      if (!target || target.legend.stops.length >= 12) return
+      const idx = target.legend.stops.length
+      target.legend.stops.push({
+        id: makeStopId('st', idx),
+        color,
+        label: label || `Class ${idx + 1}`,
+      })
+    },
+
+    removeWmsLegendStop(layerId: string, stopId: string) {
+      const target = this.activeWmsLayers.find((l) => l.id === layerId)
+      if (!target) return
+      const minCount = target.legend.mode === 'gradient' ? 2 : 1
+      if (target.legend.stops.length <= minCount) return
+      target.legend.stops = target.legend.stops.filter((s) => s.id !== stopId)
+    },
+
+    resetWmsLegend(layerId: string) {
+      const target = this.activeWmsLayers.find((l) => l.id === layerId)
+      if (!target) return
+      target.legend = createDefaultWmsLegend(target.title, target.name)
+    },
+
+    addRampLegendStop(key: 'thermal' | 'clouds', color: string = '#2DD4BF', label: string = '') {
+      const ramp = this.layerLegends[key]
+      if (!ramp || ramp.stops.length >= 10) return
+      const idx = ramp.stops.length
+      ramp.stops.push({
+        id: makeStopId(key, idx),
+        color,
+        label: label || `Stop ${idx + 1}`,
+      })
+      this.saveLayerLegends()
+    },
+
+    removeRampLegendStop(key: 'thermal' | 'clouds', stopId: string) {
+      const ramp = this.layerLegends[key]
+      if (!ramp || ramp.stops.length <= 2) return
+      ramp.stops = ramp.stops.filter((s) => s.id !== stopId)
+      this.saveLayerLegends()
     },
 
     async fetchGeoServerLayers() {
