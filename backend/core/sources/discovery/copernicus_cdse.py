@@ -2,6 +2,7 @@ import httpx
 import logging
 from typing import Dict, Any, List, Optional
 from backend.core.sources.base import DiscoveryAdapter
+from backend.providers.base.stac_pages import CataloguePaginationError, search_pages
 
 logger = logging.getLogger("geoharvest.sources.copernicus")
 
@@ -83,15 +84,12 @@ class CopernicusCdseDiscoveryAdapter(DiscoveryAdapter):
         for ep in endpoints:
             try:
                 async with httpx.AsyncClient(timeout=5.0, follow_redirects=True) as client:
-                    resp = await client.post(ep, json=payload, headers=headers)
-                    if resp.status_code == 200 and resp.content.strip():
-                        data = resp.json()
-                        features = data.get("features", [])
-                        if features:
-                            logger.info(f"CDSE STAC ({ep}) returned {len(features)} scenes for {target_coll}")
-                            break
-                    else:
-                        logger.warning(f"CDSE search ({ep}) returned HTTP {resp.status_code}")
+                    features = await search_pages(client, ep, payload, headers)
+                    if features:
+                        logger.info(f"CDSE STAC ({ep}) returned {len(features)} scenes for {target_coll}")
+                        break
+            except CataloguePaginationError:
+                raise
             except Exception as e:
                 logger.warning(f"CDSE discovery endpoint {ep} failed: {e}")
                 continue

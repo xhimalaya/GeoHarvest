@@ -1,6 +1,9 @@
 <template>
   <div class="flex h-full min-h-0 flex-col md:flex-row gh-workspace-bg gh-text-primary">
-    <aside class="w-full max-h-[52%] overflow-y-auto md:max-h-full md:w-[390px] shrink-0 border-r gh-divider gh-surface-primary">
+    <main class="relative flex-1 min-h-[45%] md:min-h-0 min-w-0" aria-label="Atlas raster map">
+      <MapView :raster-layer="rasterLayer" :inspect-raster="!!output" @raster-point="inspect" />
+    </main>
+    <aside class="w-full max-h-[55%] overflow-y-auto md:max-h-full md:w-[390px] shrink-0 border-t md:border-t-0 md:border-l gh-divider gh-surface-primary">
       <header class="px-4 py-3 border-b gh-divider flex items-center justify-between gap-3">
         <h1 class="font-semibold text-base">Raster workflows</h1>
         <router-link to="/ask" class="gh-accent text-xs">Atlas chat</router-link>
@@ -182,9 +185,6 @@
         </template>
       </section>
     </aside>
-    <main class="relative flex-1 min-h-0 min-w-0" aria-label="Atlas raster map">
-      <MapView :raster-layer="rasterLayer" :inspect-raster="!!output" @raster-point="inspect" />
-    </main>
   </div>
 </template>
 

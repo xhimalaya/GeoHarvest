@@ -257,6 +257,7 @@ export const useHarvestStore = defineStore('harvest', {
     startDate: '2026-01-01',
     endDate: new Date().toISOString().slice(0, 10),
     maxCloudCover: 20,
+    sceneLimit: 500 as number | '',
 
     // Discovery results
     isSearching: false,
@@ -1158,6 +1159,10 @@ export const useHarvestStore = defineStore('harvest', {
       }
 
       this.clearSatelliteSearch()
+      if (this.sceneLimit !== '' && (!Number.isSafeInteger(this.sceneLimit) || this.sceneLimit < 1)) {
+        this.errorMessage = 'Enter a positive whole number of scenes or leave the limit blank for all matches.'
+        return
+      }
       if (this.supportsDatetimeFilter && (!this.startDate || !this.endDate || this.endDate < this.startDate)) {
         this.errorMessage = 'Enter an end date on or after the start date.'
         return
@@ -1175,7 +1180,7 @@ export const useHarvestStore = defineStore('harvest', {
           aoi: this.aoiAnalysis?.normalized_geometry || this.aoi,
           bbox: this.aoiAnalysis?.bbox,
           max_cloud_cover: this.supportsCloudFilter ? this.maxCloudCover : undefined,
-          limit: 100,
+          ...(this.sceneLimit === '' ? { all_matches: true } : { limit: this.sceneLimit }),
           monthly: true,
         })
 

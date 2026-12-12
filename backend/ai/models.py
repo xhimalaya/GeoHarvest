@@ -5,8 +5,8 @@ Supports persisted conversations and multi-provider message history.
 
 import datetime
 from typing import Any, Dict, List, Literal, Optional
-from sqlalchemy import Boolean, Column, DateTime, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import relationship
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, JSON, String, Text
+from sqlalchemy.orm import backref, relationship
 from pydantic import BaseModel, Field
 
 from backend.ai.config import get_default_gemini_model
@@ -53,6 +53,61 @@ class AIMessage(Base):
     conversation = relationship("AIConversation", back_populates="messages")
 
 
+class ThematicMap(Base):
+    __tablename__ = "thematic_maps"
+
+    id = Column(String, primary_key=True)
+    share_id = Column(String, unique=True, nullable=False)
+    revision = Column(Integer, nullable=False, default=1)
+    assessment = Column(JSON)
+    previous_job_id = Column(String)
+    selection_history = Column(JSON, nullable=True)
+    message_id = Column(Integer, ForeignKey("ai_messages.id", ondelete="SET NULL"), unique=True)
+    index_type = Column(String, nullable=False, default="ndsi")
+    geometry = Column(JSON)
+    start_date = Column(String)
+    end_date = Column(String)
+    max_cloud_cover = Column(Float, nullable=False, default=80.0)
+    composite_mode = Column(String, nullable=False, default="daily")
+    legends = Column(JSON, nullable=False, default=dict)
+    job_id = Column(String, ForeignKey("jobs.id", ondelete="SET NULL"))
+    message = relationship("AIMessage", backref=backref("thematic_map", uselist=False))
+
+
+class IntelligenceWmsSession(Base):
+    """Persisted GNN + Neural RAG + Ollama causal parameter decision & dynamic OGC WMS session."""
+
+    __tablename__ = "intelligence_wms_sessions"
+
+    id = Column(String, primary_key=True)
+    share_id = Column(String, unique=True, nullable=False, index=True)
+    message_id = Column(Integer, ForeignKey("ai_messages.id", ondelete="SET NULL"), unique=True, nullable=True)
+    prompt = Column(Text, nullable=False, default="")
+    target_parameter_id = Column(String, nullable=False, default="P_SNOWFALL")
+    target_parameter_name = Column(String, nullable=False, default="Snowfall Accumulation & Solid Phase Intensity")
+    target_unit = Column(String, nullable=False, default="cm")
+    target_date = Column(String, nullable=False)
+    region_label = Column(String, nullable=False, default="Ladakh")
+    bbox = Column(JSON, nullable=False)  # [min_lon, min_lat, max_lon, max_lat]
+    geometry = Column(JSON, nullable=True)
+    clip_to_aoi = Column(Boolean, nullable=False, default=True)
+    decision_engine = Column(String, nullable=False, default="graph_rag_physics_planner")
+    ollama_model = Column(String, nullable=True)
+    vector_backend = Column(String, nullable=False, default="local_tensor_384d")
+    reasoning = Column(Text, nullable=False, default="")
+    selected_nodes = Column(JSON, nullable=False, default=list)
+    causal_edges = Column(JSON, nullable=False, default=list)
+    governing_equations = Column(JSON, nullable=False, default=list)
+    node_weights = Column(JSON, nullable=False, default=dict)
+    attributions = Column(JSON, nullable=False, default=dict)
+    diagnostics = Column(JSON, nullable=False, default=dict)
+    legends = Column(JSON, nullable=False, default=dict)
+    created_at = Column(DateTime, default=datetime.datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+    message = relationship("AIMessage", backref=backref("intelligence_session", uselist=False))
+
+
 # =============================================================================
 # Pydantic Request & Response Schemas
 # =============================================================================
@@ -64,6 +119,9 @@ class ChatMessageInput(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    active_aoi: Optional[dict] = None
+    active_map_id: Optional[str] = None
+    expected_revision: Optional[int] = None
     conversation_id: Optional[str] = None
     prompt: Optional[str] = None
     messages: Optional[List[ChatMessageInput]] = None
@@ -110,6 +168,9 @@ class ConversationUpdateRequest(BaseModel):
 
 
 class MessageOut(BaseModel):
+    map_id: Optional[str] = None
+    map_index_type: Optional[str] = None
+    intel_session_id: Optional[str] = None
     id: int
     role: str
     content: str

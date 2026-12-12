@@ -8,6 +8,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from backend.app.schemas.schemas import AOIValidateRequest, AOIValidateResponse
 from backend.core.aoi.engine import AOIEngine
+from backend.core.aoi.shapefile import MAX_BYTES, read_shapefile
+from starlette.concurrency import run_in_threadpool
 from backend.app.dependencies.config import settings
 
 router = APIRouter(prefix="/api/aoi", tags=["aoi"])
@@ -61,10 +63,24 @@ def _parse_kml_to_geojson(kml_text: str) -> Dict[str, Any]:
 
 
 @router.post("/upload", response_model=AOIValidateResponse)
-async def upload_aoi(file: UploadFile = File(...)):
+async def upload_aoi(file: UploadFile = File(...), sidecars: List[UploadFile] = File(default=[])):
     try:
-        content = await file.read()
         filename = (file.filename or "").lower()
+        if any((part.filename or "").lower().endswith((".shp", ".zip")) for part in (file, *sidecars)):
+            parts = {}
+            remaining = MAX_BYTES
+            for part in [file, *sidecars]:
+                content = await part.read(remaining + 1)
+                remaining -= len(content)
+                if remaining < 0:
+                    raise HTTPException(413, "The shapefile exceeds 32 MB.")
+                parts[part.filename or ""] = content
+            geometry = await run_in_threadpool(read_shapefile, parts, filename.endswith(".zip"))
+            result = AOIEngine.validate_and_analyze(geojson_data=geometry)
+            if not result["valid"]:
+                raise HTTPException(400, result["error"])
+            return AOIValidateResponse(**result)
+        content = await file.read()
         text_content = content.decode("utf-8", errors="ignore").strip()
 
         if filename.endswith(".kml") or text_content.startswith("<?xml") or "<kml" in text_content[:300].lower():

@@ -53,13 +53,13 @@ class ExportRequest(BaseModel):
 
 
 @router.get("/status")
-async def get_status():
+def get_status():
     """Returns the current Google Earth Engine authentication status and active project."""
     return ee_auth_manager.get_status()
 
 
 @router.post("/auth/url")
-async def generate_auth_url():
+def generate_auth_url():
     """
     Generates the official Earth Engine verification URL.
     Users open this URL in their browser to sign into Google and obtain an authorization code.
@@ -71,7 +71,7 @@ async def generate_auth_url():
 
 
 @router.post("/auth/exchange")
-async def exchange_auth_code(req: ExchangeAuthCodeRequest):
+def exchange_auth_code(req: ExchangeAuthCodeRequest):
     """
     Exchanges the user's authorization code for permanent Earth Engine refresh tokens.
     """
@@ -90,7 +90,7 @@ async def exchange_auth_code(req: ExchangeAuthCodeRequest):
 
 
 @router.post("/auth/project")
-async def set_cloud_project(req: SetProjectRequest):
+def set_cloud_project(req: SetProjectRequest):
     """
     Associates or updates the active Google Cloud Project ID and initializes Earth Engine.
     """
@@ -103,7 +103,7 @@ async def set_cloud_project(req: SetProjectRequest):
 
 
 @router.post("/auth/service-account")
-async def authenticate_service_account(req: ServiceAccountAuthRequest):
+def authenticate_service_account(req: ServiceAccountAuthRequest):
     """
     Authenticates Earth Engine using a Google Cloud Service Account JSON key.
     """
@@ -119,13 +119,13 @@ async def authenticate_service_account(req: ServiceAccountAuthRequest):
 
 
 @router.post("/auth/logout")
-async def logout():
+def logout():
     """Clears or backs up the current Earth Engine credentials."""
     return ee_auth_manager.logout()
 
 
 @router.get("/datasets", response_model=List[EEDatasetSpec])
-async def list_datasets(
+def list_datasets(
     category: Optional[str] = Query(None, description="Dataset category: optical, radar, landcover, elevation, climate, water"),
     query: Optional[str] = Query(None, description="Search query string"),
 ):
@@ -134,7 +134,7 @@ async def list_datasets(
 
 
 @router.post("/visualize")
-async def visualize_dataset(req: VisualizeRequest):
+def visualize_dataset(req: VisualizeRequest):
     """
     Filters an Earth Engine dataset and generates an XYZ tile URL for interactive OpenLayers preview.
     """
@@ -214,7 +214,7 @@ async def export_dataset(req: ExportRequest):
 
 
 @router.get("/dataset/info")
-async def get_dataset_info(asset_id: str = Query(..., description="Earth Engine Asset ID or ImageCollection ID")):
+def get_dataset_info(asset_id: str = Query(..., description="Earth Engine Asset ID or ImageCollection ID")):
     """Inspects Earth Engine asset bands and metadata properties."""
     try:
         return ee_service.get_dataset_info(asset_id)
@@ -239,7 +239,7 @@ class EmulatorRestartRequest(BaseModel):
 
 
 @router.post("/emulator/run")
-async def run_emulator_script(req: EmulatorRunRequest):
+def run_emulator_script(req: EmulatorRunRequest):
     """
     Executes a Python geospatial script or Jupyter notebook cell in GEE or Local Processing mode.
     Captures stdout print statements, layer definitions, output files, and data metrics.
@@ -261,7 +261,7 @@ async def run_emulator_script(req: EmulatorRunRequest):
 
 
 @router.post("/emulator/restart")
-async def restart_emulator_session(req: EmulatorRestartRequest):
+def restart_emulator_session(req: EmulatorRestartRequest):
     """
     Resets the in-memory Python kernel execution state and clears session variables.
     """
@@ -270,7 +270,7 @@ async def restart_emulator_session(req: EmulatorRestartRequest):
 
 
 @router.get("/emulator/snippets")
-async def list_emulator_snippets(
+def list_emulator_snippets(
     category: Optional[str] = Query(None, description="Category filter (optical, radar, landcover, elevation, climate, local)"),
     mode: Optional[str] = Query(None, description="Mode filter (gee, local)")
 ):
@@ -279,14 +279,14 @@ async def list_emulator_snippets(
 
 
 @router.get("/emulator/template")
-async def get_emulator_template(dataset_id: str = Query(..., description="Earth Engine dataset or collection ID")):
+def get_emulator_template(dataset_id: str = Query(..., description="Earth Engine dataset or collection ID")):
     """Returns a ready-to-run starter Python script for a specific catalog dataset."""
     code = ee_catalog.get_code_template(dataset_id)
     return {"dataset_id": dataset_id, "code": code}
 
 
 @router.get("/emulator/local-files")
-async def list_emulator_local_files():
+def list_emulator_local_files():
     """Lists available downloaded GeoTIFFs and GeoJSON files on the host machine for local processing."""
     from backend.core.earthengine.emulator import ee_emulator
     return ee_emulator._scan_local_files()

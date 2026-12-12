@@ -1,6 +1,7 @@
 import httpx
 from typing import Dict, Any, List, Optional, Callable
 from backend.core.sources.base import DiscoveryAdapter
+from backend.providers.base.stac_pages import CataloguePaginationError, search_pages
 
 
 class StacDiscoveryAdapter(DiscoveryAdapter):
@@ -53,24 +54,24 @@ class StacDiscoveryAdapter(DiscoveryAdapter):
             "User-Agent": "GeoHarvest/0.2.0"
         }
 
+        url = f"{self.stac_api_url}/search"
         async with httpx.AsyncClient(timeout=25.0) as client:
-            try:
-                resp = await client.post(f"{self.stac_api_url}/search", json=payload, headers=headers)
-                if resp.status_code != 200 and "query" in payload:
-                    del payload["query"]
-                    resp = await client.post(f"{self.stac_api_url}/search", json=payload, headers=headers)
-                
-                if resp.status_code != 200 and collection == "sentinel-2-l2a":
-                    # Fallback to sentinel-2-c1-l2a if needed
-                    payload["collections"] = ["sentinel-2-c1-l2a"]
-                    resp = await client.post(f"{self.stac_api_url}/search", json=payload, headers=headers)
+            while True:
+                try:
+                    features = await search_pages(client, url, payload, headers)
+                    break
+                except httpx.HTTPStatusError:
+                    if "query" in payload:
+                        del payload["query"]
+                    elif payload["collections"] == ["sentinel-2-l2a"]:
+                        payload["collections"] = ["sentinel-2-c1-l2a"]
+                    else:
+                        return []
+                except CataloguePaginationError:
+                    raise
+                except Exception:
+                    return []
 
-                resp.raise_for_status()
-                data = resp.json()
-            except Exception:
-                return []
-
-        features = data.get("features", [])
         if self.url_signer:
             for feat in features:
                 assets = feat.get("assets", {})

@@ -1,4 +1,5 @@
 import json
+import math
 from typing import Dict, Any, Tuple, Optional, List
 import shapely.geometry
 import shapely.validation
@@ -103,6 +104,12 @@ class AOIEngine:
                 area_km2 = 0.0
 
             bounds = list(geom.bounds)  # [minx, miny, maxx, maxy]
+            if geom.is_empty or not all(map(math.isfinite, bounds)):
+                raise ValueError("AOI geometry is empty or has nonfinite bounds.")
+            if bounds[0] < -180 or bounds[2] > 180 or bounds[1] < -90 or bounds[3] > 90:
+                raise ValueError("Coordinates exceed longitude/latitude bounds. Supply a valid source CRS.")
+            if geom.geom_type in {"Polygon", "MultiPolygon"} and geom.area <= 0:
+                raise ValueError("The polygon needs positive area.")
             normalized = shapely.geometry.mapping(geom)
 
             return {

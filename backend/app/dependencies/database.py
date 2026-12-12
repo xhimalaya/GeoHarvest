@@ -61,6 +61,31 @@ def wait_for_db(max_retries: int = 15, retry_interval: float = 2.0):
                 logger.error(f"Failed to connect to database after {max_retries} attempts: {e}")
                 raise
 
+def ensure_thematic_map_schema(target_engine):
+    """Idempotently add multi-index and cloud-budget columns to existing thematic_maps tables."""
+    with target_engine.begin() as conn:
+        extra = {"revision": "INTEGER NOT NULL DEFAULT 1", "assessment": "JSON", "previous_job_id": "VARCHAR", "selection_history": "JSON"}
+        from sqlalchemy import inspect
+        existing = {c["name"] for c in inspect(conn).get_columns("thematic_maps")}
+        for column, kind in extra.items():
+            if column not in existing:
+                conditional = "IF NOT EXISTS " if target_engine.dialect.name == "postgresql" else ""
+                conn.execute(text(f"ALTER TABLE thematic_maps ADD COLUMN {conditional}{column} {kind}"))
+        if target_engine.dialect.name == "postgresql":
+            conn.execute(text("ALTER TABLE thematic_maps ADD COLUMN IF NOT EXISTS index_type VARCHAR NOT NULL DEFAULT 'ndsi';"))
+            conn.execute(text("ALTER TABLE thematic_maps ADD COLUMN IF NOT EXISTS max_cloud_cover DOUBLE PRECISION NOT NULL DEFAULT 80.0;"))
+            conn.execute(text("ALTER TABLE thematic_maps ADD COLUMN IF NOT EXISTS composite_mode VARCHAR NOT NULL DEFAULT 'daily';"))
+        elif target_engine.dialect.name == "sqlite":
+            cols = {row[1] for row in conn.execute(text("PRAGMA table_info(thematic_maps)")).fetchall()}
+            if cols:
+                if "index_type" not in cols:
+                    conn.execute(text("ALTER TABLE thematic_maps ADD COLUMN index_type VARCHAR NOT NULL DEFAULT 'ndsi'"))
+                if "max_cloud_cover" not in cols:
+                    conn.execute(text("ALTER TABLE thematic_maps ADD COLUMN max_cloud_cover FLOAT NOT NULL DEFAULT 80.0"))
+                if "composite_mode" not in cols:
+                    conn.execute(text("ALTER TABLE thematic_maps ADD COLUMN composite_mode VARCHAR NOT NULL DEFAULT 'daily'"))
+
+
 def init_db():
     wait_for_db()
     import backend.ai.models  # noqa: F401 — ensure AI conversation tables are registered on Base
@@ -71,6 +96,7 @@ def init_db():
             conn.execute(text("CREATE EXTENSION IF NOT EXISTS postgis;"))
 
     Base.metadata.create_all(bind=engine)
+    ensure_thematic_map_schema(engine)
     ensure_postgis_and_research_schema(engine)
     # Seed default STAC providers if not existing
     from backend.app.models.models import Provider

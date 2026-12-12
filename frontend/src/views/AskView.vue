@@ -1,11 +1,25 @@
 <template>
-  <div class="w-full h-full flex gh-workspace-bg gh-text-primary overflow-hidden relative">
-    <!-- Conversation History Sidebar -->
+  <div
+    ref="workspaceContainer"
+    :class="['w-full h-full flex flex-col md:flex-row gh-workspace-bg gh-text-primary overflow-hidden relative', isResizingSplit ? 'select-none cursor-col-resize' : '']"
+  >
+    <!-- Backdrop when Conversation History overlays an open Left-Side Map -->
+    <div
+      v-if="hasLeftMap && sidebarOpen"
+      class="absolute inset-0 bg-black/30 z-[25]"
+      aria-hidden="true"
+      @click="sidebarOpen = false"
+    ></div>
+
+    <!-- Conversation History Sidebar (overlays cleanly when left map is open so map stays anchored on far left) -->
     <aside
       :class="[
-        'shrink-0 h-full border-r gh-divider gh-surface-primary flex flex-col transition-all duration-200 z-20',
-        sidebarOpen ? 'w-72' : 'w-0 overflow-hidden border-r-0'
+        'shrink-0 h-full border-r gh-divider gh-surface-primary flex flex-col transition-all duration-200',
+        hasLeftMap
+          ? (sidebarOpen ? 'absolute inset-y-0 left-0 w-72 z-30 shadow-2xl' : 'hidden')
+          : (sidebarOpen ? 'w-72 z-20' : 'w-0 overflow-hidden border-r-0 z-20')
       ]"
+      aria-label="Conversation history"
     >
       <div class="p-3 border-b gh-divider flex items-center justify-between gap-2 shrink-0">
         <button
@@ -20,8 +34,9 @@
         <button
           type="button"
           @click="sidebarOpen = false"
-          class="p-2 rounded-[8px] gh-btn-ghost md:hidden cursor-pointer"
+          :class="['p-2 rounded-[8px] gh-btn-ghost cursor-pointer', hasLeftMap ? '' : 'md:hidden']"
           title="Close history"
+          aria-label="Close conversation history"
         >
           <X class="w-4 h-4" />
         </button>
@@ -74,11 +89,112 @@
       </div>
     </aside>
 
-    <!-- Main Chat Workspace -->
-    <div class="flex-1 flex flex-col min-w-0 h-full">
+    <!-- Unified Left-Side ATLAS Spatial Dock (Thematic Maps + GNN Intelligence WMS) -->
+    <div
+      v-if="hasLeftMap"
+      :style="isDesktopViewport ? { width: dockWidthPct + '%' } : undefined"
+      class="w-full h-[48%] md:h-full shrink-0 border-b md:border-b-0 gh-divider overflow-hidden z-10 flex flex-col gh-surface-primary"
+    >
+      <!-- Multi-Panel Spatial Dock Tab Strip (visible whenever 1+ spatial panels exist) -->
+      <div
+        v-if="spatialPanels.length > 0"
+        class="h-9 px-2 border-b gh-divider gh-surface-secondary flex items-center justify-between gap-1.5 shrink-0"
+      >
+        <div
+          ref="dockTablist"
+          role="tablist"
+          aria-label="ATLAS spatial panels"
+          class="atlas-dock-tablist"
+        >
+          <button
+            v-for="(tab, idx) in spatialPanels"
+            :key="tab.key"
+            :id="'atlas-spatial-tab-' + tab.key"
+            type="button"
+            role="tab"
+            :aria-selected="isSpatialTabActive(tab)"
+            :tabindex="isSpatialTabActive(tab) ? 0 : -1"
+            class="atlas-dock-tab"
+            @click="activateSpatialPanel(tab)"
+            @keydown="handleDockTabKeydown($event, idx)"
+          >
+            <span class="atlas-tab-badge">{{ tab.badge }}</span>
+            <span class="truncate">{{ tab.label }}</span>
+          </button>
+        </div>
+
+        <!-- Dock Actions strictly outside role="tablist" -->
+        <div class="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            :disabled="isLaunchingQuickMap"
+            class="px-2 py-1 rounded-[5px] gh-btn-secondary text-[11px] font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50"
+            title="Open a new Sentinel-2 spectral index map tab"
+            @click="launchQuickThematicMap('ndvi')"
+          >
+            <Plus class="w-3 h-3" aria-hidden="true" />
+            <span class="hidden sm:inline">Map</span>
+          </button>
+          <button
+            type="button"
+            class="p-1 rounded-[5px] gh-btn-ghost cursor-pointer"
+            title="Close spatial dock"
+            aria-label="Close ATLAS spatial dock"
+            @click="closeSpatialDock"
+          >
+            <X class="w-3.5 h-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
+      <!-- Active Spatial Panel Viewport -->
+      <div
+        role="tabpanel"
+        :aria-labelledby="activeSpatialTab ? 'atlas-spatial-tab-' + activeSpatialTab.key : undefined"
+        class="flex-1 min-h-0 overflow-hidden"
+      >
+        <IntelligenceWmsMap
+          v-if="activeIntelSessionId"
+          :key="activeIntelSessionId"
+          :session-id="activeIntelSessionId"
+          @close="closeSpatialDock"
+        />
+        <NdsiMap
+          ref="mapPanel"
+          @progress="mapProgress = $event"
+          v-else-if="activeMapId"
+          :key="activeMapId"
+          :map-id="activeMapId"
+          @close="closeSpatialDock"
+          @index-changed="onMapIndexChanged(activeMapId, $event)"
+        />
+      </div>
+    </div>
+
+    <!-- Draggable Split-Pane Divider (Desktop) -->
+    <div
+      v-if="hasLeftMap"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize ATLAS spatial dock and chat workspace"
+      :aria-valuenow="Math.round(dockWidthPct)"
+      aria-valuemin="35"
+      aria-valuemax="72"
+      tabindex="0"
+      class="atlas-splitter hidden md:flex"
+      title="Drag to resize panels · Double-click to reset · Arrow keys supported"
+      @pointerdown="startSplitResize"
+      @keydown="handleSplitterKeydown"
+      @dblclick="resetSplitWidth"
+    >
+      <span class="atlas-splitter-grip" aria-hidden="true"></span>
+    </div>
+
+    <!-- Main Chat Workspace (Right Side) -->
+    <div class="flex-1 flex flex-col min-w-0 min-h-0 h-full">
       <!-- Top Header Bar -->
-      <header class="h-12 px-4 border-b gh-divider gh-surface-primary flex items-center justify-between shrink-0 gap-3">
-        <div class="flex items-center space-x-2.5 min-w-0">
+      <header class="h-12 px-4 border-b gh-divider gh-surface-primary flex items-center justify-between shrink-0 gap-2 overflow-hidden">
+        <div class="flex items-center space-x-2 min-w-0">
           <button
             type="button"
             @click="sidebarOpen = !sidebarOpen"
@@ -92,18 +208,47 @@
             <span class="text-[14px] font-semibold tracking-tight gh-text-primary whitespace-nowrap">
               GeoHarvest AI
             </span>
-            <span class="gh-text-muted text-[12px] hidden sm:inline">/</span>
-            <span class="text-[12.5px] gh-text-secondary truncate hidden sm:inline">
+            <span v-if="!hasLeftMap" class="gh-text-muted text-[12px] hidden sm:inline">/</span>
+            <span v-if="!hasLeftMap" class="text-[12.5px] gh-text-secondary truncate hidden sm:inline">
               {{ activeConversationTitle || 'New Conversation' }}
             </span>
           </div>
         </div>
 
-        <div class="flex items-center space-x-2 shrink-0">
-          <router-link to="/atlas/rasters" class="px-3 py-1.5 rounded-[7px] gh-btn-secondary text-[12.5px] font-medium">
+        <div class="flex items-center space-x-1.5 shrink-0">
+          <button
+            v-if="!hasLeftMap && spatialPanels.length > 0"
+            type="button"
+            @click="reopenLatestSpatialPanel"
+            class="px-2.5 py-1.5 rounded-[7px] gh-btn-primary text-[12px] font-medium flex items-center space-x-1.5 cursor-pointer whitespace-nowrap"
+            title="Reopen ATLAS spatial map dock"
+          >
+            <MapIcon class="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Spatial Dock ({{ spatialPanels.length }})</span>
+          </button>
+          <button
+            type="button"
+            :disabled="isLaunchingQuickMap"
+            @click="launchQuickThematicMap('ndvi')"
+            class="px-2.5 py-1.5 rounded-[7px] gh-btn-secondary text-[12px] font-medium flex items-center space-x-1 cursor-pointer whitespace-nowrap disabled:opacity-50"
+            title="Launch an interactive multi-index Sentinel-2 thematic map (NDSI, NDVI, NDWI, NBR, NDBI, NDMI, EVI)"
+          >
+            <Layers3 class="w-3.5 h-3.5 gh-turquoise" aria-hidden="true" />
+            <span :class="hasLeftMap ? 'hidden xl:inline' : 'inline'">+ Thematic Map</span>
+          </button>
+          <router-link to="/atlas/rasters" class="px-2.5 py-1.5 rounded-[7px] gh-btn-secondary text-[12px] font-medium whitespace-nowrap">
             Raster workflows
           </router-link>
+          <router-link
+            v-if="!hasLeftMap"
+            to="/earthengine"
+            class="hidden xl:inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-[7px] gh-btn-secondary text-[12px] font-medium whitespace-nowrap"
+          >
+            <Code2 class="w-3.5 h-3.5 gh-turquoise" aria-hidden="true" />
+            <span>EE Python</span>
+          </router-link>
           <div
+            v-if="!hasLeftMap"
             class="hidden lg:flex items-center space-x-1.5 px-2 py-1 rounded-[7px] border gh-border gh-surface-secondary text-[11.5px] gh-text-secondary"
             role="note"
             aria-label="GeoHarvest catalog and saved AOI metadata are included with each request."
@@ -117,7 +262,7 @@
           <button
             type="button"
             @click="openSettingsFor(selectedProvider)"
-            class="px-2.5 py-1 rounded-[7px] gh-surface-secondary border gh-border text-[12px] font-mono flex items-center space-x-1.5 cursor-pointer hover:gh-surface-elevated transition-colors"
+            class="px-2 py-1 rounded-[7px] gh-surface-secondary border gh-border text-[12px] font-mono flex items-center space-x-1.5 cursor-pointer hover:gh-surface-elevated transition-colors"
             title="Inspect or configure active AI provider"
           >
             <span
@@ -125,7 +270,7 @@
               :style="{ backgroundColor: isSelectedProviderReady ? 'var(--success)' : 'var(--warning)' }"
             ></span>
             <span class="gh-text-primary font-medium">{{ shortProviderLabel(selectedProvider) }}</span>
-            <span class="gh-text-muted hidden md:inline">
+            <span v-if="!hasLeftMap" class="gh-text-muted hidden md:inline">
               {{ selectedModel ? `· ${selectedModel}` : '· Setup needed' }}
             </span>
           </button>
@@ -133,11 +278,11 @@
           <button
             type="button"
             @click="openSettingsFor(selectedProvider)"
-            class="px-2.5 py-1.5 rounded-[8px] gh-btn-secondary text-[12.5px] font-medium flex items-center space-x-1.5 cursor-pointer"
+            class="px-2.5 py-1.5 rounded-[8px] gh-btn-secondary text-[12px] font-medium flex items-center space-x-1.5 cursor-pointer"
             title="Provider API keys & endpoint settings"
           >
             <SlidersHorizontal class="w-3.5 h-3.5" />
-            <span class="hidden sm:inline">Providers</span>
+            <span :class="hasLeftMap ? 'hidden 2xl:inline' : 'hidden sm:inline'">Providers</span>
           </button>
         </div>
       </header>
@@ -323,6 +468,45 @@
                 <div v-else-if="msg.streaming" class="flex items-center space-x-1.5 py-1 gh-text-muted text-[13px]">
                   <span class="w-2 h-2 rounded-full animate-pulse" style="background-color: var(--accent-turquoise)"></span>
                   <span>Thinking...</span>
+                </div>
+                <div
+                  v-if="msg.intel_session_id"
+                  class="mt-3 pt-2.5 border-t gh-divider flex flex-wrap items-center justify-between gap-2"
+                >
+                  <span class="text-[12px] gh-text-secondary font-mono">
+                    GNN + Neural RAG parameter-effect OGC WMS workspace
+                  </span>
+                  <button
+                    type="button"
+                    @click="openIntelMap(msg.intel_session_id)"
+                    :class="[
+                      'px-3 py-1 rounded-[7px] text-[12px] font-medium cursor-pointer flex items-center gap-1.5',
+                      activeIntelSessionId === msg.intel_session_id ? 'gh-btn-secondary gh-turquoise' : 'gh-btn-primary'
+                    ]"
+                  >
+                    <MapIcon class="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{{ activeIntelSessionId === msg.intel_session_id ? 'Active on Left Map' : 'Open GNN WMS Map' }}</span>
+                  </button>
+                </div>
+                <div
+                  v-else-if="msg.map_id"
+                  class="mt-3 pt-2.5 border-t gh-divider flex flex-wrap items-center justify-between gap-2"
+                >
+                  <p v-if="mapProgress?.id === msg.map_id" class="w-full text-xs gh-text-secondary" role="status">{{ mapProgress.status }} · {{ mapProgress.detail }}</p>
+                  <span class="text-[12px] gh-text-secondary font-mono">
+                    Interactive {{ formatIndexCode(msg.map_index_type || msg.model) }} thematic map workspace
+                  </span>
+                  <button
+                    type="button"
+                    @click="openNdsiMap(msg.map_id)"
+                    :class="[
+                      'px-3 py-1 rounded-[7px] text-[12px] font-medium cursor-pointer flex items-center gap-1.5',
+                      activeMapId === msg.map_id ? 'gh-btn-secondary gh-turquoise' : 'gh-btn-primary'
+                    ]"
+                  >
+                    <MapIcon class="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>{{ activeMapId === msg.map_id ? 'Active on Left Map' : `Open ${formatIndexCode(msg.map_index_type || msg.model)} Map` }}</span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -742,12 +926,15 @@ import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import {
   AlertCircle,
   Check,
+  Code2,
   Copy,
   Database,
   Download,
   Edit3,
   Eye,
   EyeOff,
+  Layers3,
+  Map as MapIcon,
   MessageSquare,
   PanelLeft,
   Plus,
@@ -758,6 +945,9 @@ import {
   Trash2,
   X,
 } from 'lucide-vue-next'
+import IntelligenceWmsMap from '../components/IntelligenceWmsMap.vue'
+import { useHarvestStore } from '../stores/harvestStore'
+import NdsiMap from '../components/NdsiMap.vue'
 import { renderMarkdown } from '../utils/markdown'
 import {
   RECOMMENDED_OLLAMA_MODELS,
@@ -800,8 +990,19 @@ interface ChatMessage {
   content: string
   provider?: string
   model?: string
+  map_id?: string | null
+  map_index_type?: string | null
+  intel_session_id?: string | null
   is_error?: boolean
   streaming?: boolean
+}
+
+interface SpatialPanelTab {
+  key: string
+  kind: 'thematic' | 'intel'
+  id: string
+  label: string
+  badge: string
 }
 
 const V1_PROVIDERS: ProviderSpec[] = [
@@ -866,28 +1067,283 @@ const V1_PROVIDERS: ProviderSpec[] = [
 
 const starterPrompts = [
   {
-    label: 'Sentinel-2 Spectral Indices',
-    prompt: 'Explain the trade-offs between NDVI, EVI, and NDWI using Sentinel-2 bands.',
+    label: 'Calculate NDVI Vegetation Map',
+    prompt: 'Calculate NDVI vegetation map for 2026-06-01 to 2026-06-30',
   },
   {
-    label: 'Python COG Reprojection',
-    prompt: 'Write a clean Python rasterio snippet to reproject a GeoTIFF to EPSG:4326 as a tiled Cloud-Optimized GeoTIFF.',
+    label: 'Create NDSI Snow Cover Map',
+    prompt: 'Create NDSI snow cover map',
   },
   {
-    label: 'SAR Backscatter Physics',
-    prompt: 'How do VV and VH Sentinel-1 C-band backscatter respond to surface roughness and soil moisture?',
+    label: 'Surface Water NDWI Map',
+    prompt: 'Generate NDWI surface water map',
   },
   {
-    label: 'Coordinate Reference Systems',
-    prompt: 'When should I choose UTM vs Equal-Area projection when computing zonal statistics over mountain basins?',
+    label: 'GNN Snowfall Forecast (WMS)',
+    prompt: 'How much snowfall will happen on 2026-12-15 in Ladakh?',
+  },
+  {
+    label: 'GNN Flash Flood Runoff (WMS)',
+    prompt: 'Predict flash flood overland runoff in Kargil on 2026-07-20 as WMS',
+  },
+  {
+    label: 'Downloaded Data Catalog',
+    prompt: 'Show me the data catalog and details about downloaded data',
   },
 ]
 
+const DOCK_WIDTH_KEY = 'geoharvest_atlas_dock_pct'
+const DEFAULT_DOCK_PCT = 54
+const MIN_DOCK_PCT = 35
+const MAX_DOCK_PCT = 72
+
+function loadSavedDockWidth(): number {
+  try {
+    const raw = Number(localStorage.getItem(DOCK_WIDTH_KEY))
+    if (Number.isFinite(raw) && raw >= MIN_DOCK_PCT && raw <= MAX_DOCK_PCT) return raw
+  } catch {
+    // Ignore storage error
+  }
+  return DEFAULT_DOCK_PCT
+}
+
+const workspaceContainer = ref<HTMLElement | null>(null)
+const dockTablist = ref<HTMLElement | null>(null)
+const dockWidthPct = ref<number>(loadSavedDockWidth())
+const isResizingSplit = ref(false)
+const isDesktopViewport = ref(typeof window !== 'undefined' ? window.innerWidth >= 768 : true)
+
 const sidebarOpen = ref(true)
+const harvest = useHarvestStore()
+const mapPanel = ref<InstanceType<typeof NdsiMap> | null>(null)
+const mapProgress = ref<{ id?: string; revision: number; status: string; detail: string } | null>(null)
+const activeMapId = ref<string | null>(null)
+const activeIntelSessionId = ref<string | null>(null)
+const isLaunchingQuickMap = ref(false)
+const quickMaps = ref<Array<{ id: string; indexType: string }>>([])
+const mapIndexOverrides = ref<Record<string, string>>({})
+const hasLeftMap = computed(() => Boolean(activeMapId.value || activeIntelSessionId.value))
 const conversations = ref<ConversationSummary[]>([])
 const activeConversationId = ref<string | null>(null)
 const activeConversationTitle = ref<string>('')
 const messages = ref<ChatMessage[]>([])
+
+function formatIndexCode(raw?: string | null): string {
+  const clean = (raw || 'ndsi').trim().toUpperCase()
+  if (clean === 'ELEVATION_SUMMARY' || clean === 'DSM') return 'DSM'
+  if (['NDSI', 'NDVI', 'NDWI', 'NBR', 'NDBI', 'NDMI', 'EVI'].includes(clean)) {
+    return clean
+  }
+  return 'NDSI'
+}
+
+const spatialPanels = computed<SpatialPanelTab[]>(() => {
+  const tabs: SpatialPanelTab[] = []
+  const seen = new Set<string>()
+  let mapCount = 0
+  let intelCount = 0
+
+  for (const msg of messages.value) {
+    if (msg.map_id && !seen.has(`map:${msg.map_id}`)) {
+      seen.add(`map:${msg.map_id}`)
+      mapCount++
+      const code = formatIndexCode(mapIndexOverrides.value[msg.map_id] || msg.map_index_type || msg.model)
+      tabs.push({
+        key: `map-${msg.map_id}`,
+        kind: 'thematic',
+        id: msg.map_id,
+        badge: code,
+        label: `Map #${mapCount}`,
+      })
+    }
+    if (msg.intel_session_id && !seen.has(`intel:${msg.intel_session_id}`)) {
+      seen.add(`intel:${msg.intel_session_id}`)
+      intelCount++
+      tabs.push({
+        key: `intel-${msg.intel_session_id}`,
+        kind: 'intel',
+        id: msg.intel_session_id,
+        badge: 'GNN',
+        label: `WMS #${intelCount}`,
+      })
+    }
+  }
+
+  for (const qm of quickMaps.value) {
+    if (!seen.has(`map:${qm.id}`)) {
+      seen.add(`map:${qm.id}`)
+      mapCount++
+      const code = formatIndexCode(mapIndexOverrides.value[qm.id] || qm.indexType)
+      tabs.push({
+        key: `map-${qm.id}`,
+        kind: 'thematic',
+        id: qm.id,
+        badge: code,
+        label: `Quick #${mapCount}`,
+      })
+    }
+  }
+
+  return tabs
+})
+
+const activeSpatialTab = computed<SpatialPanelTab | null>(() => {
+  if (activeIntelSessionId.value) {
+    return spatialPanels.value.find((t) => t.kind === 'intel' && t.id === activeIntelSessionId.value) || null
+  }
+  if (activeMapId.value) {
+    return spatialPanels.value.find((t) => t.kind === 'thematic' && t.id === activeMapId.value) || null
+  }
+  return null
+})
+
+function isSpatialTabActive(tab: SpatialPanelTab): boolean {
+  return tab.kind === 'intel'
+    ? activeIntelSessionId.value === tab.id
+    : activeMapId.value === tab.id
+}
+
+function activateSpatialPanel(tab: SpatialPanelTab) {
+  if (tab.kind === 'intel') {
+    openIntelMap(tab.id)
+  } else {
+    openNdsiMap(tab.id)
+  }
+  nextTick(() => {
+    const el = document.getElementById(`atlas-spatial-tab-${tab.key}`)
+    el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+}
+
+function handleDockTabKeydown(e: KeyboardEvent, idx: number) {
+  const list = spatialPanels.value
+  if (!list.length) return
+  let nextIdx = idx
+  if (e.key === 'ArrowRight') nextIdx = (idx + 1) % list.length
+  else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + list.length) % list.length
+  else if (e.key === 'Home') nextIdx = 0
+  else if (e.key === 'End') nextIdx = list.length - 1
+  else return
+  e.preventDefault()
+  const targetTab = list[nextIdx]
+  nextTick(() => {
+    const btn = document.getElementById(`atlas-spatial-tab-${targetTab.key}`)
+    btn?.focus()
+    btn?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  })
+}
+
+function reopenLatestSpatialPanel() {
+  const list = spatialPanels.value
+  if (list.length > 0) {
+    activateSpatialPanel(list[list.length - 1])
+  }
+}
+
+function closeSpatialDock() {
+  activeMapId.value = null
+  activeIntelSessionId.value = null
+}
+
+function onMapIndexChanged(mapId: string, nextIndexType: string) {
+  mapIndexOverrides.value = { ...mapIndexOverrides.value, [mapId]: nextIndexType }
+  const msg = messages.value.find((m) => m.map_id === mapId)
+  if (msg) {
+    msg.map_index_type = nextIndexType
+  }
+  const qm = quickMaps.value.find((q) => q.id === mapId)
+  if (qm) {
+    qm.indexType = nextIndexType
+  }
+}
+
+async function launchQuickThematicMap(indexType = 'ndvi') {
+  if (isLaunchingQuickMap.value) return
+  isLaunchingQuickMap.value = true
+  try {
+    const res = await fetch('/api/thematic-maps/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ index_type: indexType }),
+    })
+    if (!res.ok) return
+    const created = await res.json()
+    if (created?.id) {
+      quickMaps.value.push({ id: created.id, indexType: created.index_type || indexType })
+      openNdsiMap(created.id)
+    }
+  } catch {
+    // Ignore transient failure
+  } finally {
+    isLaunchingQuickMap.value = false
+  }
+}
+
+function setDockWidthPct(pct: number) {
+  const clamped = Math.max(MIN_DOCK_PCT, Math.min(MAX_DOCK_PCT, pct))
+  dockWidthPct.value = clamped
+  try {
+    localStorage.setItem(DOCK_WIDTH_KEY, String(Math.round(clamped * 10) / 10))
+  } catch {
+    // Ignore
+  }
+  window.dispatchEvent(new Event('resize'))
+}
+
+function resetSplitWidth() {
+  setDockWidthPct(DEFAULT_DOCK_PCT)
+}
+
+function handleSplitterKeydown(e: KeyboardEvent) {
+  if (e.key === 'ArrowLeft') {
+    e.preventDefault()
+    setDockWidthPct(dockWidthPct.value - 2)
+  } else if (e.key === 'ArrowRight') {
+    e.preventDefault()
+    setDockWidthPct(dockWidthPct.value + 2)
+  } else if (e.key === 'Home') {
+    e.preventDefault()
+    setDockWidthPct(MIN_DOCK_PCT)
+  } else if (e.key === 'End') {
+    e.preventDefault()
+    setDockWidthPct(MAX_DOCK_PCT)
+  } else if (e.key === 'Enter' || e.key === ' ') {
+    e.preventDefault()
+    resetSplitWidth()
+  }
+}
+
+function startSplitResize(e: PointerEvent) {
+  if (!workspaceContainer.value || !isDesktopViewport.value) return
+  e.preventDefault()
+  const target = e.currentTarget as HTMLElement
+  target.setPointerCapture?.(e.pointerId)
+  isResizingSplit.value = true
+
+  const onMove = (ev: PointerEvent) => {
+    if (!workspaceContainer.value) return
+    const rect = workspaceContainer.value.getBoundingClientRect()
+    if (rect.width <= 0) return
+    const pct = ((ev.clientX - rect.left) / rect.width) * 100
+    setDockWidthPct(pct)
+  }
+
+  const onUp = () => {
+    isResizingSplit.value = false
+    window.removeEventListener('pointermove', onMove)
+    window.removeEventListener('pointerup', onUp)
+    window.removeEventListener('pointercancel', onUp)
+    window.dispatchEvent(new Event('resize'))
+  }
+
+  window.addEventListener('pointermove', onMove)
+  window.addEventListener('pointerup', onUp)
+  window.addEventListener('pointercancel', onUp)
+}
+
+function handleWindowResize() {
+  isDesktopViewport.value = window.innerWidth >= 768
+}
 
 const aiStatus = ref<any>(null)
 const selectedProvider = ref<ProviderId>('gemini')
@@ -1031,6 +1487,18 @@ async function fetchConversations() {
   }
 }
 
+function openNdsiMap(mapId: string) {
+  activeIntelSessionId.value = null
+  activeMapId.value = mapId
+  sidebarOpen.value = false
+}
+
+function openIntelMap(sessionId: string) {
+  activeMapId.value = null
+  activeIntelSessionId.value = sessionId
+  sidebarOpen.value = false
+}
+
 async function selectConversation(id: string) {
   if (isStreaming.value) return
   try {
@@ -1045,8 +1513,21 @@ async function selectConversation(id: string) {
       content: m.content,
       provider: m.provider,
       model: m.model,
+      map_id: m.map_id || null,
+      map_index_type: m.map_index_type || null,
+      intel_session_id: m.intel_session_id || null,
       is_error: Boolean(m.is_error),
     }))
+    quickMaps.value = []
+    const latestWithSpatial = [...messages.value].reverse().find((m) => m.intel_session_id || m.map_id)
+    if (latestWithSpatial?.intel_session_id) {
+      openIntelMap(latestWithSpatial.intel_session_id)
+    } else if (latestWithSpatial?.map_id) {
+      openNdsiMap(latestWithSpatial.map_id)
+    } else {
+      activeMapId.value = null
+      activeIntelSessionId.value = null
+    }
     if (V1_PROVIDERS.some((p) => p.id === detail.provider)) {
       selectedProvider.value = detail.provider as ProviderId
       selectedModel.value = detail.model || defaultModelFor(selectedProvider.value)
@@ -1063,6 +1544,9 @@ function startNewConversation() {
   activeConversationId.value = null
   activeConversationTitle.value = 'New Conversation'
   messages.value = []
+  quickMaps.value = []
+  activeMapId.value = null
+  activeIntelSessionId.value = null
 }
 
 async function deleteConversation(id: string) {
@@ -1262,6 +1746,9 @@ async function sendMessage() {
       body: JSON.stringify({
         conversation_id: activeConversationId.value || undefined,
         prompt,
+        active_aoi: harvest.currentAoiGeometry || undefined,
+        active_map_id: activeMapId.value || undefined,
+        expected_revision: mapProgress.value?.id === activeMapId.value ? mapProgress.value?.revision : undefined,
         provider: selectedProvider.value,
         model: selectedModel.value || undefined,
       }),
@@ -1306,6 +1793,9 @@ async function sendMessage() {
         if (payload.title) {
           activeConversationTitle.value = payload.title
         }
+        if (payload.provider) {
+          assistantMsg.provider = payload.provider
+        }
         if (payload.model) {
           assistantMsg.model = payload.model
           if (payload.provider === 'gemini' && selectedProvider.value === 'gemini') {
@@ -1319,6 +1809,15 @@ async function sendMessage() {
         assistantMsg.streaming = false
         if (payload.text && !assistantMsg.content) {
           assistantMsg.content = payload.text
+        }
+        if (payload.intel_session_id) {
+          assistantMsg.intel_session_id = payload.intel_session_id
+          openIntelMap(payload.intel_session_id)
+        } else if (payload.map_id) {
+          assistantMsg.map_id = payload.map_id
+          assistantMsg.map_index_type = payload.map_index_type || 'ndsi'
+          if (activeMapId.value === payload.map_id) void mapPanel.value?.refresh()
+          openNdsiMap(payload.map_id)
         }
       } else if (evName === 'error') {
         assistantMsg.streaming = false
@@ -1509,17 +2008,109 @@ function handleExternalConnectorUpdate() {
 
 onMounted(async () => {
   window.addEventListener('geoharvest-connectors-updated', handleExternalConnectorUpdate)
+  window.addEventListener('resize', handleWindowResize)
+  handleWindowResize()
   await Promise.all([fetchStatus(true), fetchConversations()])
+  if (conversations.value.length > 0 && !activeConversationId.value) {
+    await selectConversation(conversations.value[0].id)
+  }
 })
 
 onUnmounted(() => {
   window.removeEventListener('geoharvest-connectors-updated', handleExternalConnectorUpdate)
+  window.removeEventListener('resize', handleWindowResize)
   stopGeneration()
   cancelOllamaPull()
 })
 </script>
 
 <style scoped>
+.atlas-dock-tablist {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  overflow-x: auto;
+  scroll-snap-type: inline proximity;
+  scrollbar-width: none;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+.atlas-dock-tablist::-webkit-scrollbar {
+  display: none;
+}
+.atlas-dock-tab {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 150px;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+.atlas-dock-tab:hover {
+  color: var(--text-primary);
+  background: var(--surface-primary);
+}
+.atlas-dock-tab[aria-selected='true'] {
+  color: var(--text-primary);
+  background: var(--surface-primary);
+}
+.atlas-dock-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 2.5px solid var(--accent-turquoise, #2dd4bf);
+}
+.atlas-tab-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(45, 212, 191, 0.14);
+  color: var(--accent-turquoise, #14b8a6);
+  flex-shrink: 0;
+}
+
+.atlas-splitter {
+  width: 7px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-secondary);
+  border-left: 1px solid var(--divider);
+  border-right: 1px solid var(--divider);
+  transition: background-color 0.14s ease;
+  z-index: 15;
+}
+.atlas-splitter:hover,
+.atlas-splitter:focus-visible {
+  background: rgba(45, 212, 191, 0.18);
+  outline: none;
+}
+.atlas-splitter-grip {
+  width: 2px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--border);
+  transition: background-color 0.14s ease, height 0.14s ease;
+}
+.atlas-splitter:hover .atlas-splitter-grip,
+.atlas-splitter:focus-visible .atlas-splitter-grip {
+  background: var(--accent-turquoise, #2dd4bf);
+  height: 52px;
+}
 .gh-markdown-body :deep(.gh-md-p) {
   margin-bottom: 0.65rem;
 }

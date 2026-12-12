@@ -29,6 +29,7 @@ from backend.ai.models import (
     ConversationSummary,
     ConversationUpdateRequest,
     MessageOut,
+    ThematicMap,
     OllamaPullRequest,
     ProviderConfigRequest,
     ProviderTestRequest,
@@ -44,9 +45,24 @@ from backend.ai.providers import (
     ProviderUnavailableError,
     normalize_turns,
 )
+from backend.ai.services.map_intent import (
+    catalog_reply,
+    extract_prompt_date_range,
+    workbench_intent, workbench_followup,
+    requests_intelligence_wms,
+    thematic_map_reply,
+)
 from backend.ai.services.project_context import build_project_context
 from backend.app.dependencies.database import SessionLocal
 from backend.app.dependencies.config import settings
+from shapely.geometry import mapping
+from backend.core.processing.workflows.registry import descriptor, ELEVATION
+from backend.core.processing.workflows.plan import _normalized_aoi
+from backend.intelligence.orchestrator import (
+    format_intelligence_chat_markdown,
+    intelligence_orchestrator,
+    serialize_session,
+)
 
 logger = logging.getLogger("geoharvest.ai.service")
 
@@ -84,6 +100,17 @@ class PreparedChat:
     turns: List[Dict[str, str]]
     system_instruction: str
     temperature: float
+    local_text: str | None = None
+    map_id: str | None = None
+    map_index_type: str | None = None
+    map_start_date: str | None = None
+    map_end_date: str | None = None
+    use_intelligence_wms: bool = False
+    latest_prompt: str = ""
+    geometry: dict | None = None
+    followup: bool = False
+    expected_revision: int | None = None
+    submit_workflow: bool = False
 
 
 class ChatService:
@@ -266,6 +293,9 @@ class ChatService:
     @staticmethod
     def _to_message_out(msg: AIMessage) -> MessageOut:
         return MessageOut(
+            map_id=msg.thematic_map.id if msg.thematic_map else None,
+            map_index_type=msg.thematic_map.index_type if msg.thematic_map else None,
+            intel_session_id=msg.intelligence_session.id if msg.intelligence_session else None,
             id=msg.id,
             role=msg.role,
             content=msg.content,
@@ -399,6 +429,7 @@ class ChatService:
             project_context = build_project_context(
                 db,
                 settings.aois_dir,
+                downloads_dir=settings.downloads_dir,
                 prompt=prompt_text,
                 host_home_path=settings.host_home_path,
                 host_home_mount=Path("/host_home"),
@@ -425,6 +456,49 @@ class ChatService:
                 or ((cfg.get("available_models") or [""])[0])
             )
 
+            latest = prompt_text or next((m["content"] for m in reversed(raw_messages) if m["role"] == "user"), "")
+            intent = workbench_intent(latest)
+            blocked_lst = intent == "lst_anomaly"
+            map_index_type = None if blocked_lst else intent
+            active = None
+            if conv and (req.active_map_id or workbench_followup(latest)):
+                query = db.query(ThematicMap).join(AIMessage).filter(AIMessage.conversation_id == conv.id)
+                if req.active_map_id:
+                    query = query.filter(ThematicMap.id == req.active_map_id)
+                active = query.order_by(AIMessage.id.desc()).first()
+            followup = bool(active and not intent and workbench_followup(latest))
+            if followup:
+                map_index_type = active.index_type
+            map_id = active.id if followup else (uuid.uuid4().hex if map_index_type else None)
+            geometry = None
+            map_start_date, map_end_date = extract_prompt_date_range(latest) if map_index_type else (None, None)
+            if map_id:
+                geometry = active.geometry if active else None
+                if not followup and req.active_aoi:
+                    geometry = mapping(_normalized_aoi(req.active_aoi).normalize())
+                elif geometry is None and req.active_aoi:
+                    geometry = mapping(_normalized_aoi(req.active_aoi).normalize())
+                if active and not map_start_date and map_index_type != ELEVATION:
+                    map_start_date, map_end_date = active.start_date, active.end_date
+            use_intel = not map_id and not blocked_lst and requests_intelligence_wms(latest)
+            submit_workflow = False
+            if blocked_lst:
+                local_text = ("Monthly LST anomalies need quality-screened Landsat 8 L2SP surface temperatures "
+                              "and a qualified same-month Leh reference. No verified reference is registered. "
+                              "I can summarize surface height for your basin using the Copernicus DSM.")
+            elif map_id and map_index_type in ("ndsi", ELEVATION):
+                code = descriptor(map_index_type)["code"]
+                if not geometry:
+                    local_text = f"Select or draw the basin in Atlas for the {code} analysis."
+                elif map_index_type == "ndsi" and not (map_start_date and map_end_date):
+                    local_text = "I have the selected basin. Which start and end dates should I use for NDSI?"
+                else:
+                    local_text = f"Using the selected basin for {code}. Atlas shows coverage, calculation progress and the published result."
+                    submit_workflow = True
+            elif map_id:
+                local_text = thematic_map_reply(map_index_type, map_start_date, map_end_date)
+            else:
+                local_text = None if use_intel else catalog_reply(latest, project_context)
             should_persist = conv is not None or bool(prompt_text and not raw_messages)
             if not should_persist:
                 turns = normalize_turns(raw_messages)
@@ -441,6 +515,14 @@ class ChatService:
                     turns=turns,
                     system_instruction=system_instruction,
                     temperature=req.temperature,
+                    local_text=local_text,
+                    map_id=map_id,
+                    map_index_type=map_index_type,
+                    map_start_date=map_start_date,
+                    map_end_date=map_end_date,
+                    use_intelligence_wms=use_intel, geometry=geometry, followup=followup,
+                expected_revision=req.expected_revision, submit_workflow=submit_workflow,
+                    latest_prompt=latest,
                 )
 
             now = _utcnow()
@@ -508,6 +590,14 @@ class ChatService:
                 turns=turns,
                 system_instruction=system_instruction,
                 temperature=req.temperature,
+                local_text=local_text,
+                map_id=map_id,
+                map_index_type=map_index_type,
+                map_start_date=map_start_date,
+                map_end_date=map_end_date,
+                use_intelligence_wms=use_intel, geometry=geometry, followup=followup,
+                expected_revision=req.expected_revision, submit_workflow=submit_workflow,
+                latest_prompt=new_user_content,
             )
 
     def _rollback_empty_turn(self, prepared: PreparedChat) -> None:
@@ -538,7 +628,27 @@ class ChatService:
         model: str,
         content: str,
         is_error: bool = False,
+        map_id: str | None = None,
+        map_index_type: str | None = None,
+        map_start_date: str | None = None,
+        map_end_date: str | None = None,
+        geometry: dict | None = None,
     ) -> Optional[int]:
+        idx = map_index_type or "ndsi"
+        default_legends = {"default": descriptor(idx)["default_legend"]} if map_id else {}
+        if map_id and not conversation_id:
+            with self._session_factory() as db:
+                db.add(
+                    ThematicMap(
+                        id=map_id,
+                        share_id=uuid.uuid4().hex,
+                        index_type=idx, geometry=geometry,
+                        start_date=map_start_date,
+                        end_date=map_end_date,
+                        legends=default_legends,
+                    )
+                )
+                db.commit()
         if not conversation_id or not content:
             return None
         with self._session_factory() as db:
@@ -557,12 +667,118 @@ class ChatService:
             )
             conv.updated_at = now
             db.add(msg)
+            if map_id:
+                db.add(
+                    ThematicMap(
+                        id=map_id,
+                        share_id=uuid.uuid4().hex,
+                        index_type=idx, geometry=geometry,
+                        start_date=map_start_date,
+                        end_date=map_end_date,
+                        legends=default_legends,
+                        message=msg,
+                    )
+                )
             db.commit()
             db.refresh(msg)
             return msg.id
 
+    async def _local_response(self, prepared: PreparedChat) -> ChatResponseOut:
+        model = descriptor(prepared.map_index_type)["code"] if prepared.map_id else "Catalog"
+        msg_id = self._save_assistant_message(
+            prepared.conversation_id,
+            "GeoHarvest",
+            model,
+            prepared.local_text,
+            map_id=None if prepared.followup else prepared.map_id,
+            geometry=prepared.geometry,
+            map_index_type=prepared.map_index_type,
+            map_start_date=prepared.map_start_date,
+            map_end_date=prepared.map_end_date,
+        )
+        metadata: Dict[str, Any] = {"message_id": msg_id}
+        if prepared.map_id:
+            metadata["map_id"] = prepared.map_id
+            metadata["map_index_type"] = prepared.map_index_type or "ndsi"
+            from fastapi import HTTPException
+            from backend.app.api import thematic_maps
+            with self._session_factory() as db:
+                item = db.get(ThematicMap, prepared.map_id)
+                if prepared.followup:
+                    changed = {}
+                    if not item.geometry and prepared.geometry:
+                        changed["geometry"] = prepared.geometry
+                    if prepared.map_start_date and (prepared.map_start_date, prepared.map_end_date) != (item.start_date, item.end_date):
+                        changed.update(start_date=prepared.map_start_date, end_date=prepared.map_end_date)
+                    if changed:
+                        if prepared.expected_revision is not None and item.revision != prepared.expected_revision:
+                            raise HTTPException(409, "The draft changed. Refresh Atlas.")
+                        if item.job_id:
+                            thematic_maps.reset_selection(item.id, db)
+                        thematic_maps.set_selection(item.id, thematic_maps.Selection(**changed), db)
+                if prepared.submit_workflow:
+                    try:
+                        await thematic_maps.run(item.id, db)
+                    except HTTPException as exc:
+                        prepared.local_text = f"Atlas could not start this run. {exc.detail}"
+                        msg = db.get(AIMessage, msg_id) if msg_id else None
+                        if msg:
+                            msg.content = prepared.local_text
+                            db.commit()
+                metadata["workbench"] = {"request_id": item.id, "revision": item.revision,
+                                         "workflow": item.index_type, "job_id": item.job_id,
+                                         "share_url": f"/maps/{item.share_id}"}
+        return ChatResponseOut(conversation_id=prepared.conversation_id, provider="GeoHarvest", model=model,
+                               text=prepared.local_text, metadata=metadata)
+
+    async def _intelligence_response(self, prepared: PreparedChat) -> ChatResponseOut:
+        ollama_model = prepared.model if prepared.provider_id == "ollama" else None
+        with self._session_factory() as db:
+            row = await intelligence_orchestrator.create_session_from_prompt(
+                prompt=prepared.latest_prompt,
+                db=db,
+                ollama_model=ollama_model,
+                use_ollama=True,
+            )
+            payload = serialize_session(row)
+            session_id = row.id
+            model_label = f"GNN · {row.decision_engine}"
+
+        reply_md = format_intelligence_chat_markdown(payload)
+        msg_id = self._save_assistant_message(
+            prepared.conversation_id,
+            "GeoHarvest",
+            model_label,
+            reply_md,
+        )
+        if msg_id is not None:
+            with self._session_factory() as db:
+                from backend.ai.models import IntelligenceWmsSession
+
+                s_row = db.get(IntelligenceWmsSession, session_id)
+                if s_row:
+                    s_row.message_id = msg_id
+                    db.commit()
+
+        return ChatResponseOut(
+            conversation_id=prepared.conversation_id,
+            provider="GeoHarvest",
+            model=model_label,
+            text=reply_md,
+            metadata={
+                "message_id": msg_id,
+                "intel_session_id": session_id,
+                "wms_service_url": payload["wms"]["service_url"],
+                "wms_layer": payload["wms"]["primary_layer"],
+            },
+        )
+
     async def chat(self, req: ChatRequest) -> ChatResponseOut:
         prepared = self.prepare_execution(req)
+        if prepared.use_intelligence_wms:
+            return await self._intelligence_response(prepared)
+        if prepared.local_text:
+            return await self._local_response(prepared)
         provider = self.get_provider(prepared.provider_id)
 
         try:
@@ -595,6 +811,24 @@ class ChatService:
 
     async def stream_prepared_events(self, prepared: PreparedChat) -> AsyncIterator[str]:
         """Streams SSE frames from an already-validated `PreparedChat` execution bundle."""
+        if prepared.use_intelligence_wms:
+            reply = await self._intelligence_response(prepared)
+            meta = {
+                "conversation_id": reply.conversation_id,
+                "title": prepared.conversation_title,
+                "provider": reply.provider,
+                "model": reply.model,
+            }
+            yield _sse_frame("meta", meta)
+            yield _sse_frame("done", {**meta, **reply.metadata, "text": reply.text})
+            return
+        if prepared.local_text:
+            reply = await self._local_response(prepared)
+            meta = {"conversation_id": reply.conversation_id, "title": prepared.conversation_title,
+                    "provider": reply.provider, "model": reply.model}
+            yield _sse_frame("meta", meta)
+            yield _sse_frame("done", {**meta, **reply.metadata, "text": reply.text})
+            return
         provider = self.get_provider(prepared.provider_id)
         yield _sse_frame(
             "meta",

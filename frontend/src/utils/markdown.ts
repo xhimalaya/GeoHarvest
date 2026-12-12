@@ -149,9 +149,9 @@ function renderInlineMarkdown(text: string): string {
         return `${label} (${url})`
       })
       safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      safe = safe.replace(/__([^_]+)__/g, '<strong>$1</strong>')
+      safe = safe.replace(/(^|[^A-Za-z0-9_])__([^_\n]+)__(?=$|[^A-Za-z0-9_])/g, '$1<strong>$2</strong>')
       safe = safe.replace(/(^|[^\*])\*([^*\n]+)\*/g, '$1<em>$2</em>')
-      safe = safe.replace(/(^|[^_])_([^_\n]+)_/g, '$1<em>$2</em>')
+      safe = safe.replace(/(^|[^A-Za-z0-9_])_([^_\n]+)_(?=$|[^A-Za-z0-9_])/g, '$1<em>$2</em>')
       return safe
     })
     .join('')

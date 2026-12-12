@@ -3,6 +3,7 @@ import httpx
 from typing import Dict, Any, List, Optional
 from backend.core.sources.base import DiscoveryAdapter
 from backend.core.credentials.manager import CredentialManager
+from backend.providers.base.stac_pages import CataloguePaginationError, search_pages
 
 logger = logging.getLogger("geoharvest.sources.bhoonidhi")
 
@@ -71,11 +72,10 @@ class BhoonidhiDiscoveryAdapter(DiscoveryAdapter):
         features = []
         try:
             async with httpx.AsyncClient(timeout=4.0) as client:
-                resp = await client.post(f"{self.base_url}/data", json=payload, headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    features = data.get("features", [])
-                    logger.info(f"Bhoonidhi API returned {len(features)} items for {collection}")
+                features = await search_pages(client, f"{self.base_url}/data", payload, headers)
+                logger.info(f"Bhoonidhi API returned {len(features)} items for {collection}")
+        except CataloguePaginationError:
+            raise
         except Exception as e:
             logger.info(f"Bhoonidhi remote API query ({self.base_url}/data) unavailable or timed out: {e}")
 

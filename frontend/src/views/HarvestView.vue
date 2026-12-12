@@ -526,6 +526,17 @@
 
           <!-- SECTION 3: SEARCH -->
           <section class="pt-4 border-t gh-divider space-y-2.5">
+            <label class="flex items-center justify-between gap-2">
+              <span class="gh-label">Maximum scenes</span>
+              <input
+                v-model.number="harvestStore.sceneLimit"
+                type="number"
+                min="1"
+                step="1"
+                placeholder="All matches"
+                class="w-28 gh-input px-2 py-1.5 text-[12.5px]"
+              />
+            </label>
             <button
               type="button"
               @click="onSearchCatalog"
@@ -791,6 +802,10 @@
         </details>
         <p v-if="limitedSearch" class="px-3.5 py-1.5 text-[12px] gh-text-secondary border-b gh-divider">
           Some months reached the search limit. Narrow the area or dates to see more scenes.
+        </p>
+        <p v-else-if="harvestStore.sceneLimit && harvestStore.searchResults.length >= harvestStore.sceneLimit"
+          class="px-3.5 py-1.5 text-[12px] gh-text-secondary border-b gh-divider">
+          Search reached {{ harvestStore.sceneLimit }} scenes. Raise or clear Maximum scenes to search for more.
         </p>
 
         <!-- Clean Vertical Scenes List (Subtle Row Separators — No Over-Decorated Cards) -->
@@ -1146,7 +1161,7 @@ const isRightPanelOpen = computed({
 const sortBy = ref<'date' | 'cloud'>('date')
 
 watch(() => [
-  harvestStore.startDate, harvestStore.endDate, harvestStore.maxCloudCover,
+  harvestStore.startDate, harvestStore.endDate, harvestStore.maxCloudCover, harvestStore.sceneLimit,
   harvestStore.collection, harvestStore.providerId, harvestStore.currentAoiGeometry,
 ], () => harvestStore.clearSatelliteSearch())
 

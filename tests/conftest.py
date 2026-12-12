@@ -13,6 +13,21 @@ os.environ.setdefault("GEOHARVEST_ENVIRONMENT", "test")
 
 from backend.app.dependencies.database import Base, engine, SessionLocal, init_db
 from backend.app.main import app
+from backend.app.dependencies.config import settings
+from pydantic import SecretStr
+
+
+@pytest.fixture(autouse=True)
+def editor_test_clients(monkeypatch):
+    """Existing integration clients represent signed-in workspace editors."""
+    monkeypatch.setattr(settings, "editor_password", SecretStr("fixture-workspace"))
+    initialize = TestClient.__init__
+
+    def signed_in(client, *args, **kwargs):
+        initialize(client, *args, **kwargs)
+        client.auth = ("workspace", "fixture-workspace")
+
+    monkeypatch.setattr(TestClient, "__init__", signed_in)
 
 
 @pytest.fixture(scope="session", autouse=True)

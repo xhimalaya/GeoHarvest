@@ -46,12 +46,21 @@ class QdrantVectorService:
             raise RuntimeError("qdrant-client is not installed")
         if self._client is None:
             logger.info(f"Connecting to Qdrant vector database at {self.host}:{self.port}...")
-            self._client = QdrantClient(
-                host=self.host,
-                port=self.port,
-                api_key=self.api_key,
-                timeout=10.0,
-            )
+            try:
+                self._client = QdrantClient(
+                    host=self.host,
+                    port=self.port,
+                    api_key=self.api_key,
+                    timeout=2.5,
+                    check_compatibility=False,
+                )
+            except TypeError:
+                self._client = QdrantClient(
+                    host=self.host,
+                    port=self.port,
+                    api_key=self.api_key,
+                    timeout=2.5,
+                )
         return self._client
 
     def is_available(self) -> bool:

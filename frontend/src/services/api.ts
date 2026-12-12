@@ -152,6 +152,7 @@ export const api = {
     bbox?: number[]
     max_cloud_cover?: number
     limit?: number
+    all_matches?: boolean
     monthly?: boolean
   }): Promise<SearchResponse> {
     const res = await fetch(`${BASE_URL}/search`, {

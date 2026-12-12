@@ -33,6 +33,7 @@
       <form class="space-y-4" @submit.prevent="renderLayer">
         <label>Sample service
           <select v-model="sample" @change="useSample">
+            <option value="gnnSnowfall">GeoHarvest GNN · Snowfall Forecast WMS</option>
             <option value="osm">terrestris · OpenStreetMap</option>
             <option value="blueMarble">NASA GIBS · Blue Marble</option>
             <option value="custom">Custom service</option>
@@ -142,9 +143,17 @@ import TileWMS from 'ol/source/TileWMS'
 import XYZ from 'ol/source/XYZ'
 import Stroke from 'ol/style/Stroke'
 import type Tile from 'ol/Tile'
+import { useRoute } from 'vue-router'
 import { api } from '../services/api'
 
+const route = useRoute()
 const samples = {
+  gnnSnowfall: {
+    url: `${window.location.origin}/api/wms/intelligence/ows`,
+    layer: 'gnn:snowfall_forecast',
+    version: '1.3.0',
+    attribution: 'GeoHarvest PyTorch GNN + Neural RAG Intelligence Engine',
+  },
   osm: {
     url: 'https://ows.terrestris.de/osm/service',
     layer: 'OSM-WMS',
@@ -429,6 +438,15 @@ onMounted(() => {
   })
   map.on('moveend', updatePosition)
   updatePosition()
+  const qUrl = typeof route.query.url === 'string' ? route.query.url.trim() : ''
+  const qLayer = typeof route.query.layer === 'string' ? route.query.layer.trim() : ''
+  const qVer = typeof route.query.version === 'string' ? route.query.version.trim() : ''
+  if (qUrl && qLayer) {
+    sample.value = 'custom'
+    endpoint.value = qUrl
+    layerName.value = qLayer
+    if (qVer === '1.1.1' || qVer === '1.3.0') version.value = qVer
+  }
   renderLayer()
   void loadPublishedRaster()
 })

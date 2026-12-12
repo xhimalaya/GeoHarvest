@@ -34,6 +34,31 @@ def _rewrite_internal_geoserver_url(url: str) -> str:
         return internal + url[len(pub):]
     return url
 
+
+async def _try_dispatch_internal_intelligence_wms(target_url: str) -> Optional[Response]:
+    """Dispatch internal GeoHarvest GNN Intelligence OGC WMS requests in-process without HTTP loopback."""
+    parsed = urlparse(target_url)
+    path_clean = parsed.path.rstrip("/")
+    scoped_sid: Optional[str] = None
+    if path_clean in ("/api/wms/intelligence", "/api/wms/intelligence/ows"):
+        scoped_sid = None
+    elif path_clean.startswith("/api/wms/intelligence/sessions/") and path_clean.endswith("/wms"):
+        parts = path_clean.split("/")
+        if len(parts) >= 6:
+            scoped_sid = parts[5]
+    else:
+        return None
+
+    from backend.app.api.wms_intelligence import handle_ogc_wms_query
+
+    q_dict = {k: v for k, v in parse_qsl(parsed.query, keep_blank_values=True)}
+    base_service_url = urlunparse((parsed.scheme or "http", parsed.netloc or "localhost:8000", parsed.path, "", "", ""))
+    db = SessionLocal()
+    try:
+        return await handle_ogc_wms_query(q_dict, base_service_url, db, scoped_session_id=scoped_sid)
+    finally:
+        db.close()
+
 router = APIRouter(prefix="/api/wms", tags=["wms"])
 
 STANDARD_WMS_QUERY_KEYS = {
@@ -689,6 +714,26 @@ async def proxy_wms_getmap(request: Request):
         "BBOX": bbox_str,
     })
     getmap_url = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, urlencode(upstream_params), ""))
+
+    internal_intel_resp = await _try_dispatch_internal_intelligence_wms(getmap_url)
+    if internal_intel_resp is not None:
+        ct_in = (internal_intel_resp.media_type or "").lower()
+        if "image" in ct_in and internal_intel_resp.body:
+            out_bytes = bytes(internal_intel_resp.body)
+            media_type = internal_intel_resp.media_type or img_format
+            if len(color_ramp_stops) >= 2 and "png" in ct_in:
+                out_bytes = _recolor_png_with_ramp(out_bytes, color_ramp_stops, color_mode)
+                media_type = "image/png"
+            hdrs = {
+                k: v
+                for k, v in internal_intel_resp.headers.items()
+                if k.lower() not in ("content-length", "content-type", "x-geoharvest-wms-source")
+            }
+            hdrs["X-GeoHarvest-WMS-Source"] = "upstream"
+            return Response(content=out_bytes, media_type=media_type, headers=hdrs)
+        if strict:
+            raise HTTPException(status_code=502, detail="Internal GNN WMS returned a ServiceException.", headers={"Cache-Control": "no-store"})
+
     upstream_getmap_url, is_geoserver = _rewrite_geoserver_url(getmap_url)
     if not is_geoserver:
         upstream_getmap_url = _rewrite_internal_geoserver_url(getmap_url)
@@ -762,11 +807,57 @@ async def proxy_wms_getmap(request: Request):
 
 
 @router.get("/presets")
-async def get_wms_presets():
-    """Returns live GeoServer layers stored by GeoHarvest followed by standard OGC WMS endpoints."""
+async def get_wms_presets(request: Request):
+    """Returns GNN Intelligence WMS layers, live GeoServer layers, and curated OGC WMS endpoints."""
     out = []
     db = SessionLocal()
     try:
+        from backend.ai.models import IntelligenceWmsSession
+        from backend.intelligence.orchestrator import STANDING_GNN_LAYERS, ensure_intelligence_tables
+
+        ensure_intelligence_tables()
+        intel_base = str(request.base_url).rstrip("/") + "/api/wms/intelligence/ows"
+        intel_layers = [
+            WmsLayerSpec(
+                name=lname,
+                title=spec["title"],
+                abstract=spec["abstract"],
+                crs=["EPSG:4326", "EPSG:3857"],
+                bbox=[72.0, 27.0, 90.0, 37.5],
+            ).model_dump()
+            for lname, spec in STANDING_GNN_LAYERS.items()
+        ]
+        recent_sessions = (
+            db.query(IntelligenceWmsSession)
+            .order_by(IntelligenceWmsSession.updated_at.desc())
+            .limit(12)
+            .all()
+        )
+        for sess in recent_sessions:
+            intel_layers.append(
+                WmsLayerSpec(
+                    name=f"gnn:{sess.id}",
+                    title=f"[{sess.target_date}] {sess.target_parameter_name} — {sess.region_label}",
+                    abstract=f"Decision: {sess.decision_engine} | {sess.prompt[:120]}",
+                    crs=["EPSG:4326", "EPSG:3857"],
+                    bbox=list(sess.bbox or [76.8, 33.75, 78.2, 34.65]),
+                ).model_dump()
+            )
+        out.append(
+            {
+                "id": "geoharvest-gnn-intelligence-wms",
+                "name": "GeoHarvest GNN & Neural RAG Intelligence WMS",
+                "provider": "GeoHarvest PyTorch GNN + Ollama Engine",
+                "category": "AI Physics-Guided Forecasting & Parameter Effects",
+                "url": intel_base,
+                "version": "1.3.0",
+                "description": "Dynamic multi-parameter snowfall, snowmelt, and flash-flood synthesis combining OGC WMS tiles with NWP grids via PyTorch GNN.",
+                "default_layer": intel_layers[0]["name"],
+                "layers": intel_layers,
+                "default_layers": intel_layers,
+            }
+        )
+
         gs_rows = (
             db.query(GeoServerPublishedLayer)
             .order_by(GeoServerPublishedLayer.published_at.desc())
@@ -835,19 +926,23 @@ async def fetch_wms_capabilities(req: WmsCapabilitiesRequest):
     detected = parse_wms_url_config(req.url)
     effective_version = req.version or detected["version"] or "1.3.0"
     cap_url = _build_capabilities_url(req.url, effective_version)
-    upstream_cap_url, is_gs_cap = _rewrite_geoserver_url(cap_url)
-    if not is_gs_cap:
-        upstream_cap_url = _rewrite_internal_geoserver_url(cap_url)
-
+    internal_cap = await _try_dispatch_internal_intelligence_wms(cap_url)
     xml_text = None
     cap_error = None
-    try:
-        async with httpx.AsyncClient(timeout=20.0, follow_redirects=True, verify=False) as client:
-            resp = await client.get(upstream_cap_url)
-            resp.raise_for_status()
-            xml_text = resp.text
-    except Exception as e:
-        cap_error = str(e)
+    if internal_cap is not None:
+        xml_text = bytes(internal_cap.body).decode("utf-8", errors="replace")
+    else:
+        upstream_cap_url, is_gs_cap = _rewrite_geoserver_url(cap_url)
+        if not is_gs_cap:
+            upstream_cap_url = _rewrite_internal_geoserver_url(cap_url)
+
+        try:
+            async with httpx.AsyncClient(timeout=20.0, follow_redirects=True, verify=False) as client:
+                resp = await client.get(upstream_cap_url)
+                resp.raise_for_status()
+                xml_text = resp.text
+        except Exception as e:
+            cap_error = str(e)
 
     service_title = "Custom WMS Service"
     service_abstract = ""
@@ -1034,21 +1129,25 @@ async def export_wms_to_geotiff(req: WmsExportRequest):
         params["BBOX"] = f"{minx},{miny},{maxx},{maxy}"
 
     getmap_url = urlunparse((parsed.scheme, parsed.netloc, parsed.path, parsed.params, urlencode(params), ""))
-    upstream_getmap_url, is_geoserver = _rewrite_geoserver_url(getmap_url)
-    if not is_geoserver:
-        upstream_getmap_url = _rewrite_internal_geoserver_url(getmap_url)
-
+    internal_exp = await _try_dispatch_internal_intelligence_wms(getmap_url)
     content_bytes = None
-    try:
-        timeout = 30.0 if is_geoserver else 15.0
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, verify=False) as client:
-            resp = await client.get(upstream_getmap_url)
-            if resp.status_code == 200 and resp.content:
-                head_text = resp.content[:300].decode("utf-8", errors="ignore").strip()
-                if not (head_text.startswith("<?xml") or "<ServiceException" in head_text or "<ows:Exception" in head_text):
-                    content_bytes = resp.content
-    except Exception:
-        content_bytes = None
+    if internal_exp is not None and "image" in (internal_exp.media_type or "").lower():
+        content_bytes = bytes(internal_exp.body)
+    else:
+        upstream_getmap_url, is_geoserver = _rewrite_geoserver_url(getmap_url)
+        if not is_geoserver:
+            upstream_getmap_url = _rewrite_internal_geoserver_url(getmap_url)
+
+        try:
+            timeout = 30.0 if is_geoserver else 15.0
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=True, verify=False) as client:
+                resp = await client.get(upstream_getmap_url)
+                if resp.status_code == 200 and resp.content:
+                    head_text = resp.content[:300].decode("utf-8", errors="ignore").strip()
+                    if not (head_text.startswith("<?xml") or "<ServiceException" in head_text or "<ows:Exception" in head_text):
+                        content_bytes = resp.content
+        except Exception:
+            content_bytes = None
 
     downloads_dir = settings.downloads_dir
     downloads_dir.mkdir(parents=True, exist_ok=True)

@@ -71,6 +71,11 @@ const router = createRouter({
       name: 'wms-demo',
       component: () => import('../views/WmsDemoView.vue'),
     },
+    {
+      path: '/maps/:shareId',
+      name: 'shared-thematic-map',
+      component: () => import('../views/SharedThematicMapView.vue'),
+    },
   ],
 })
 

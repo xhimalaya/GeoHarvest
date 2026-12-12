@@ -1,6 +1,7 @@
 import logging
 from typing import Dict, List, Optional, Any
 from backend.providers.base.provider import DataProvider
+from backend.providers.base.stac_pages import CataloguePaginationError
 from backend.providers.aws_earthsearch.provider import AWSEarthSearchProvider
 from backend.providers.planetary_computer.provider import PlanetaryComputerProvider
 from backend.core.sources.registry import source_registry
@@ -115,7 +116,7 @@ class DiscoveryManager:
         aoi: Optional[Dict[str, Any]] = None,
         bbox: Optional[List[float]] = None,
         max_cloud_cover: Optional[float] = 20.0,
-        limit: int = 50,
+        limit: Optional[int] = 50,
     ) -> List[SearchResultItem]:
         # Adapt filters for radar or static elevation datasets
         effective_cloud_cover = max_cloud_cover
@@ -146,6 +147,8 @@ class DiscoveryManager:
                     end_date=end_date or "",
                     filters=filters,
                 )
+            except CataloguePaginationError:
+                raise
             except Exception as e:
                 logger.warning(f"Ecosystem source '{provider_id}' query failed, falling back to STAC mirror: {e}")
                 results = []
@@ -166,6 +169,8 @@ class DiscoveryManager:
                     end_date=end_date,
                     filters=fallback_filters,
                 )
+            except CataloguePaginationError:
+                raise
             except Exception as e:
                 logger.warning(f"Primary STAC search failed: {e}")
                 results = []
@@ -179,6 +184,8 @@ class DiscoveryManager:
                         end_date=end_date,
                         filters=fallback_filters,
                     )
+                except CataloguePaginationError:
+                    raise
                 except Exception:
                     results = []
 
@@ -193,6 +200,8 @@ class DiscoveryManager:
                         end_date=end_date or "2024-12-31",
                         filters=broad_filters,
                     )
+                except CataloguePaginationError:
+                    raise
                 except Exception:
                     results = []
 

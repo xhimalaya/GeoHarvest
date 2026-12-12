@@ -1,3 +1,4 @@
+import json
 from typing import Dict, Any, List, Optional
 from pydantic import BaseModel
 
@@ -542,9 +543,10 @@ else:
             reproject_file_to_crs_task(str(out_path), "EPSG:4326")
 
         print(f"Saved processed NDVI raster to: {out_path}")
-        mean_val = float(np.nanmean(ndvi))
-        max_val = float(np.nanmax(ndvi))
-        min_val = float(np.nanmin(ndvi))
+        valid_ndvi = ndvi[~np.isnan(ndvi)]
+        mean_val = float(np.mean(valid_ndvi)) if valid_ndvi.size else 0.0
+        max_val = float(np.max(valid_ndvi)) if valid_ndvi.size else 0.0
+        min_val = float(np.min(valid_ndvi)) if valid_ndvi.size else 0.0
         print(f"Computed NDVI Statistics: Mean={mean_val:.3f}, Min={min_val:.3f}, Max={max_val:.3f}")
 
         data["mean_ndvi"] = round(mean_val, 4)
@@ -556,54 +558,99 @@ else:
 """
     },
     {
+        "id": "gee_aoi_geometric",
+        "title": "GEE: Access Drawn / Uploaded AOI (ee.geometric)",
+        "category": "optical",
+        "mode": "gee",
+        "description": "Accesses map-drawn or uploaded AOI coordinates via ee.geometric() and filters/clips Sentinel-2 imagery.",
+        "code": """import ee
+
+# Access drawn or uploaded AOI directly via ee.geometric() (or get_aoi_geometry())
+if get_aoi_geometry() is None:
+    print("Draw a Polygon/Box on the Map or click 'Load AOI Geometry' to upload an AOI first.")
+else:
+    roi = ee.geometric()
+    coords = get_aoi_coords()
+    bbox = get_aoi_bbox()  # [west, south, east, north]
+    print(f"AOI Type: {roi.getInfo()['type']} | BBox: {bbox}")
+
+    s2 = (
+        ee.ImageCollection("COPERNICUS/S2_SR_HARMONIZED")
+        .filterBounds(roi)
+        .filterDate("2024-01-01", "2024-06-30")
+        .filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", 20))
+        .median()
+        .clip(roi)
+    )
+
+    Map.centerObject(roi, 11)
+    Map.addLayer(s2, {"bands": ["B4", "B3", "B2"], "min": 0, "max": 3000}, "Sentinel-2 Clipped to AOI")
+    Map.addLayer(roi, {"color": "#2DD4BF"}, "Active AOI Boundary")
+    data["aoi_bbox"] = bbox
+"""
+    },
+    {
+        "id": "local_aoi_helpers",
+        "title": "Local: Prebuilt Drawn / Uploaded AOI GeoJSON Helpers",
+        "category": "local",
+        "mode": "local",
+        "description": "Uses prebuilt get_aoi_geojson(), get_aoi_shape(), get_aoi_bbox(), and get_aoi_gdf() for local file workflows.",
+        "code": """# Prebuilt Local Python functions for drawn or uploaded AOIs:
+# - get_aoi_geojson() -> full GeoJSON dict
+# - get_aoi_geometry(target_crs=None) -> normalized Polygon/MultiPolygon dict
+# - get_aoi_coords() -> raw coordinate rings
+# - get_aoi_bbox() -> [west, south, east, north]
+# - get_aoi_shape(target_crs=None) -> Shapely geometry (auto-reprojects if target_crs passed)
+# - get_aoi_gdf(crs="EPSG:4326") -> GeoPandas GeoDataFrame
+# - find_rasters_for_aoi() -> lists local GeoTIFFs overlapping the active AOI
+# - clip_raster_to_aoi(raster_path) -> clips local GeoTIFF to AOI and saves to processed_dir
+
+aoi_json = get_aoi_geojson()
+if aoi_json is None:
+    print("No AOI active. Draw a Polygon/Box on the Map or upload an AOI file first.")
+else:
+    aoi_geom = get_aoi_geometry()
+    aoi_poly = get_aoi_shape()
+    aoi_bounds = get_aoi_bbox()
+    aoi_gdf = get_aoi_gdf()
+
+    print(f"AOI Type: {aoi_geom['type']} | Features in GDF: {len(aoi_gdf)}")
+    print(f"AOI Bounding Box (EPSG:4326): {aoi_bounds}")
+    data["aoi_type"] = aoi_geom["type"]
+    data["aoi_bbox"] = aoi_bounds
+
+    Map.centerObject(aoi_json, 11)
+    Map.addLayer(aoi_json, {"color": "#2DD4BF"}, "Drawn / Uploaded AOI")
+"""
+    },
+    {
         "id": "local_clip_aoi",
         "title": "Local: Clip GeoTIFF to Loaded AOI GeoJSON",
         "category": "local",
         "mode": "local",
-        "description": "Clips a local downloaded raster using the active GeoJSON study area with Rasterio mask.",
+        "description": "Clips a local downloaded raster overlapping the active AOI using prebuilt find_rasters_for_aoi() & clip_raster_to_aoi().",
         "code": """from pathlib import Path
 import rasterio
-from rasterio.mask import mask
 
-if aoi is None:
+if get_aoi_geojson() is None:
     print("Warning: No AOI GeoJSON loaded. Please load a GeoJSON or draw an AOI on the map.")
 else:
-    # Find local GeoTIFF
-    tif_candidates = [f['absolute_path'] for f in local_files if f['extension'] in ['.tif', '.tiff']]
-    if not tif_candidates:
-        print("No local GeoTIFF found. Download a dataset or upload a raster first.")
+    matching_tifs = find_rasters_for_aoi()
+    if not matching_tifs:
+        print(f"No local GeoTIFF overlaps the active AOI bbox {get_aoi_bbox()}.")
+        print("Draw an AOI over one of your downloaded scenes or harvest imagery for this AOI first.")
     else:
-        input_tif = tif_candidates[0]
-        print(f"Clipping {Path(input_tif).name} using loaded study area...")
+        input_tif = matching_tifs[0]
+        print(f"Clipping {Path(input_tif).name} using prebuilt clip_raster_to_aoi()...")
 
-        # Extract geometry shape
-        shapes = [aoi_shape] if "aoi_shape" in globals() and aoi_shape else []
-        if not shapes:
-            import shapely.geometry
-            shapes = [shapely.geometry.shape(aoi)]
+        out_path = clip_raster_to_aoi(input_tif)
+        with rasterio.open(out_path) as clipped_src:
+            data["clipped_width"] = clipped_src.width
+            data["clipped_height"] = clipped_src.height
+            data["bands"] = clipped_src.count
 
-        with rasterio.open(input_tif) as src:
-            out_img, out_transform = mask(src, shapes, crop=True)
-            out_meta = src.meta.copy()
-            out_meta.update({
-                "height": out_img.shape[1],
-                "width": out_img.shape[2],
-                "transform": out_transform
-            })
-
-            out_path = Path(processed_dir) / f"clipped_{Path(input_tif).name}"
-            with rasterio.open(out_path, "w", **out_meta) as dst:
-                dst.write(out_img)
-            if src.crs and src.crs.to_string() != "EPSG:4326":
-                from backend.core.processing.scene_stacker import reproject_file_to_crs_task
-                reproject_file_to_crs_task(str(out_path), "EPSG:4326")
-
-            print(f"Clipped raster saved to: {out_path}")
-            data["clipped_width"] = out_img.shape[2]
-            data["clipped_height"] = out_img.shape[1]
-            data["bands"] = out_img.shape[0]
-
-            Map.addLayer(str(out_path), name=f"Clipped {Path(input_tif).name}")
+        print(f"Clipped raster saved to: {out_path}")
+        Map.addLayer(out_path, name=f"Clipped {Path(input_tif).name}")
 """
     }
 ]
@@ -649,30 +696,34 @@ class EarthEngineCatalog:
             if ds.id in snip.get("code", ""):
                 return snip["code"]
 
-        bands = ds.default_bands or ["B4", "B3", "B2"]
         vis_preset = ds.vis_presets.get(ds.default_vis_mode, {})
         vis_str = json.dumps(vis_preset, indent=4) if vis_preset else "{}"
 
         if ds.type == "image_collection":
+            is_static_collection = (
+                "present" not in ds.temporal_range.lower()
+                and "2024" not in ds.temporal_range
+            )
+            date_filter = "" if is_static_collection else '    .filterDate("2024-01-01", "2024-06-30")\n'
             cloud_filter = ""
             if ds.cloud_filter_field:
                 cloud_filter = f'    .filter(ee.Filter.lt("{ds.cloud_filter_field}", 20))\n'
+            reduce_expr = "collection.first()" if is_static_collection else "collection.median()"
 
             return f'''import ee
 
 # {ds.name} ({ds.provider})
 # Spatial Resolution: {ds.resolution} | Temporal: {ds.temporal_range}
 
-# 1. Filter image collection
+# 1. Load & filter image collection
 collection = (
     ee.ImageCollection("{ds.id}")
-    .filterDate("2024-01-01", "2024-06-30")
-{cloud_filter})
+{date_filter}{cloud_filter})
 if aoi is not None:
     collection = collection.filterBounds(aoi)
 
 # 2. Compute composite
-image = collection.median()
+image = {reduce_expr}
 if aoi is not None:
     image = image.clip(aoi)
 

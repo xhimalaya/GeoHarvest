@@ -13,6 +13,7 @@ from backend.app.dependencies.database import init_db
 from backend.core.recovery.manager import crash_recovery_manager
 from backend.core.processing.executor import GeoProcessExecutor
 
+from backend.app.dependencies.workspace_access import WorkspaceAccess, editor_password, password_file
 from backend.app.api.health import router as health_router
 from backend.app.api.aoi import router as aoi_router
 from backend.app.api.providers import router as providers_router
@@ -31,7 +32,9 @@ from backend.app.api.credentials import router as credentials_router
 from backend.app.api.weather import router as weather_router
 from backend.app.api.toposheets import router as toposheets_router
 from backend.app.api.earthengine import router as earthengine_router
+from backend.app.api.thematic_maps import router as thematic_maps_router
 from backend.app.api.wms import router as wms_router
+from backend.app.api.wms_intelligence import router as wms_intelligence_router
 from backend.app.api.geoserver import router as geoserver_router
 from backend.core.geoserver import sync_known_downloads
 from backend.ai.api.chat import router as ai_router
@@ -45,6 +48,9 @@ logger = logging.getLogger("geoharvest")
 async def lifespan(app: FastAPI):
     # 1. Initialize database schema
     logger.info("Initializing GeoHarvest database schema...")
+    editor_password()
+    if not settings.editor_password:
+        logger.info("Editor login: workspace. Local password file: %s", password_file())
     init_db()
 
     # 2. Check and recover previous interrupted jobs
@@ -83,6 +89,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.add_middleware(WorkspaceAccess)
+
 # Register API routers
 app.include_router(health_router)
 app.include_router(aoi_router)
@@ -95,6 +103,7 @@ app.include_router(storage_router)
 app.include_router(jobs_router)
 app.include_router(processing_router)
 app.include_router(raster_workflows_router)
+app.include_router(thematic_maps_router)
 app.include_router(catalog_router)
 app.include_router(system_router)
 app.include_router(ws_router)
@@ -102,6 +111,7 @@ app.include_router(credentials_router)
 app.include_router(weather_router)
 app.include_router(toposheets_router)
 app.include_router(earthengine_router)
+app.include_router(wms_intelligence_router)
 app.include_router(wms_router)
 app.include_router(geoserver_router)
 app.include_router(ai_router)
@@ -115,7 +125,7 @@ if frontend_dist.exists() and (frontend_dist / "index.html").exists():
     @app.get("/{full_path:path}")
     async def serve_spa(full_path: str):
         file_path = frontend_dist / full_path
-        if file_path.exists() and file_path.is_file():
+        if file_path.resolve().is_relative_to(frontend_dist.resolve()) and file_path.is_file():
             return FileResponse(file_path)
         return FileResponse(frontend_dist / "index.html")
 else:

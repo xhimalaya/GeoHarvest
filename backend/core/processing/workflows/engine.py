@@ -280,7 +280,7 @@ def _render_tile(path, band, z, x, y, palette, low, high):
         with _vrt(raster, grid) as view:
             values = _read(view, band, Window(0, 0, 256, 256))
     valid = np.isfinite(values)
-    colors = np.asarray(PALETTES[palette])
+    colors = np.asarray(PALETTES[palette] if isinstance(palette, str) else palette)
     if high == low:
         scaled = np.full(values.shape, 0.5)
     else:

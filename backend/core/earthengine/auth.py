@@ -46,6 +46,30 @@ class EarthEngineAuthManager:
         self._auth_sessions: Dict[str, Dict[str, Any]] = {}
         self._active_project: Optional[str] = None
         self._is_initialized = False
+        self._logged_out = False
+        self._initialized_cred_mtime: Optional[float] = None
+        self._initialized_project: Optional[str] = None
+        self._initialized_via_sa: bool = False
+
+    def _sync_host_credentials_if_missing(self, cred_path: Path) -> None:
+        """
+        When running inside Docker with the host home mounted at /host_home,
+        mirror existing host Earth Engine credentials into the container home.
+        """
+        if self._logged_out or cred_path.exists():
+            return
+        host_cred = Path("/host_home") / ".config" / "earthengine" / "credentials"
+        if host_cred.exists() and host_cred.is_file():
+            try:
+                cred_path.parent.mkdir(parents=True, exist_ok=True)
+                cred_path.write_text(host_cred.read_text(encoding="utf-8"), encoding="utf-8")
+                try:
+                    cred_path.chmod(0o600)
+                except Exception:
+                    pass
+                logger.info(f"Synced Earth Engine credentials from {host_cred} to {cred_path}")
+            except Exception as e:
+                logger.warning(f"Could not sync host Earth Engine credentials: {e}")
 
     @property
     def credentials_path(self) -> Path:
@@ -138,6 +162,8 @@ class EarthEngineAuthManager:
         try:
             # Exchange code and write token to ~/.config/earthengine/credentials
             ee.oauth._obtain_and_write_token(auth_code=auth_code, code_verifier=verifier)
+            self._logged_out = False
+            self._initialized_cred_mtime = None
             logger.info("Successfully obtained and saved GEE OAuth token.")
 
             # If project_id provided, record it
@@ -243,7 +269,10 @@ class EarthEngineAuthManager:
                 credentials = ee.ServiceAccountCredentials(client_email, str(sa_path))
 
             ee.Initialize(credentials, project=resolved_project)
+            self._logged_out = False
             self._is_initialized = True
+            self._initialized_via_sa = True
+            self._initialized_project = resolved_project
             if resolved_project:
                 self.set_project_id(resolved_project)
 
@@ -275,6 +304,7 @@ class EarthEngineAuthManager:
             }
 
         cred_path = self.credentials_path
+        self._sync_host_credentials_if_missing(cred_path)
         credentials_exist = cred_path.exists()
         stored_project = self.get_stored_project_id()
         has_refresh_token = False
@@ -290,25 +320,40 @@ class EarthEngineAuthManager:
             except Exception as e:
                 logger.warning(f"Failed to parse credentials file: {e}")
 
-        # Attempt ee.Initialize() only when credentials file actually exists
+        # Attempt ee.Initialize() when credentials exist and aren't already initialized for this file+project
         init_success = False
         init_error = None
-        if credentials_exist:
+        if self._initialized_via_sa and self._is_initialized:
+            init_success = True
+        elif credentials_exist:
             try:
-                if stored_project:
-                    ee.Initialize(project=stored_project)
+                cred_mtime = cred_path.stat().st_mtime
+            except Exception:
+                cred_mtime = None
+            if (
+                self._is_initialized
+                and self._initialized_cred_mtime == cred_mtime
+                and self._initialized_project == stored_project
+            ):
+                init_success = True
+            else:
+                try:
+                    if stored_project:
+                        ee.Initialize(project=stored_project)
+                    else:
+                        ee.Initialize()
                     init_success = True
                     self._is_initialized = True
-                else:
-                    ee.Initialize()
-                    init_success = True
-                    self._is_initialized = True
-            except Exception as e:
-                init_error = str(e)
-                self._is_initialized = False
+                    self._initialized_cred_mtime = cred_mtime
+                    self._initialized_project = stored_project
+                except Exception as e:
+                    init_error = str(e)
+                    self._is_initialized = False
+                    self._initialized_cred_mtime = None
         else:
             init_error = "Not authenticated (use Local STAC Emulator or link Google Cloud Project)"
             self._is_initialized = False
+            self._initialized_cred_mtime = None
 
         is_authenticated = credentials_exist and has_refresh_token
         status_message = "Ready" if init_success else (
@@ -340,7 +385,11 @@ class EarthEngineAuthManager:
             except Exception as e:
                 logger.warning(f"Failed to clear credentials file: {e}")
 
+        self._logged_out = True
         self._is_initialized = False
+        self._initialized_via_sa = False
+        self._initialized_cred_mtime = None
+        self._initialized_project = None
         self._active_project = None
         if "GEOHARVEST_EE_PROJECT" in os.environ:
             del os.environ["GEOHARVEST_EE_PROJECT"]

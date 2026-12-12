@@ -44,6 +44,7 @@ class SearchRequest(BaseModel):
     bbox: Optional[List[float]] = None
     max_cloud_cover: Optional[float] = 20.0
     limit: Optional[int] = Field(default=50, ge=1)
+    all_matches: bool = Field(default=False, description="Follow all catalogue pages regardless of limit.")
     monthly: bool = False
 
 

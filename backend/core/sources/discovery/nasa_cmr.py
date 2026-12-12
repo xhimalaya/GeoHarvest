@@ -1,6 +1,7 @@
 import httpx
 from typing import Dict, Any, List, Optional
 from backend.core.sources.base import DiscoveryAdapter
+from backend.providers.base.stac_pages import CataloguePaginationError, search_pages
 
 
 class NasaCmrDiscoveryAdapter(DiscoveryAdapter):
@@ -64,10 +65,9 @@ class NasaCmrDiscoveryAdapter(DiscoveryAdapter):
         features = []
         try:
             async with httpx.AsyncClient(timeout=5.0) as client:
-                resp = await client.post(f"{self.base_url}/search", json=payload, headers=headers)
-                if resp.status_code == 200:
-                    data = resp.json()
-                    features = data.get("features", [])
+                features = await search_pages(client, f"{self.base_url}/search", payload, headers)
+        except CataloguePaginationError:
+            raise
         except Exception:
             features = []
 

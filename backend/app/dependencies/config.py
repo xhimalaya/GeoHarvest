@@ -1,12 +1,13 @@
 from typing import Optional
 from pathlib import Path
-from pydantic import AliasChoices, Field
+from pydantic import AliasChoices, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_GEMINI_MODEL = "gemini-3.1-pro-preview"
 
 
 class Settings(BaseSettings):
+    editor_password: Optional[SecretStr] = None
     app_name: str = "GeoHarvest"
     app_version: str = "0.2.0"
     host: str = "127.0.0.1"
