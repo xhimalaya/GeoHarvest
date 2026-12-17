@@ -142,7 +142,7 @@ def open_source(path):
 def _normalized_aoi(aoi):
     if aoi is None:
         return None
-    result = AOIEngine.validate_and_analyze(geojson_data=aoi)
+    result = AOIEngine.validate_and_analyze(geojson_data=aoi, strict_polygon=True)
     if not result["valid"] or result["geometry_type"] not in {"Polygon", "MultiPolygon"}:
         raise ValueError("AOI must be a valid polygon or multipolygon")
     geom = shape(result["normalized_geometry"])

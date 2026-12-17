@@ -1,9 +1,9 @@
 import pytest
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 from backend.app.main import app
 from backend.core.earthengine.emulator import ee_emulator
 
-client = TestClient(app)
+client = editor_client(app)
 
 
 def test_emulator_local_mode_basic_execution():

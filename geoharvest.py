@@ -7,9 +7,12 @@ import webbrowser
 import threading
 from pathlib import Path
 
-# Add project root to sys.path
+# Add project root and src/ layout to sys.path
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR))
+SRC_DIR = BASE_DIR / "src"
+if SRC_DIR.is_dir():
+    sys.path.insert(0, str(SRC_DIR))
 
 # Auto-switch to project virtualenv if not already executing within it
 if os.environ.get("_GEOHARVEST_REEXEC") != "1":

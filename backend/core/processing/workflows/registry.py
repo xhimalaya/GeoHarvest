@@ -7,7 +7,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 import httpx
 from backend.app.dependencies.config import settings
-from backend.core.processing.workflows.coverage import cached_window, verified
+from backend.core.processing.workflows.coverage import cached_window, period_coverage, use_local_granules, verified
 
 import rasterio
 from rasterio.warp import transform_bounds
@@ -65,6 +65,9 @@ def elevation_plan(db, geometry, roots):
                 if (tags.get("COLLECTION") != "cop-dem-glo-30" or tags.get("SCENE_ID") != path.stem
                         or src.count != 1 or not src.crs):
                     continue
+                unit = (src.units[0] or "").lower()
+                if unit and unit not in {"m", "metre", "metres", "meter", "meters"}:
+                    continue
                 bounds = transform_bounds(src.crs, "EPSG:4326", *src.bounds)
                 footprint = box(*bounds)
                 if not footprint.intersects(region):
@@ -86,6 +89,8 @@ def elevation_plan(db, geometry, roots):
     plan = compile_workflow(request, db, roots)
     plan["recipe"] = ELEVATION + "@1"
     plan["scene_ids"] = [scene_id]
+    source = plan["sources"]["dem"]["files"][0]
+    source["checksum"] = ndsi.checksum(Path(source["path"]))
     plan["key"] = identity(plan)
     return plan
 
@@ -94,7 +99,7 @@ async def resolve(item, db, roots):
     if not item.geometry:
         raise ValueError("Select an AOI first.")
     if item.index_type == ELEVATION:
-        plan = elevation_plan(db, item.geometry, roots)
+        plan = await asyncio.to_thread(elevation_plan, db, item.geometry, roots)
         return plan, {"state": "local", "product": "cop-dem-glo-30", "scenes": plan["scene_ids"],
                       "summary": "Local Copernicus DSM covers the selected AOI. Heights in metres (EGM2008)."}
     if not item.start_date or not item.end_date:
@@ -122,10 +127,12 @@ async def resolve(item, db, roots):
         groups, labels, summary = saved["groups"], saved["labels"], saved["summary"]
         offline = True
     def count_local():
+        use_local_granules(db, cache, groups, grid)
         keys = [cached_window(cache, a, grid) for group in groups.values() for scene in group
                 for a in scene["assets"].values()]
-        return sum(bool(verified(p, key)) for p, key in keys), len(keys)
-    local, total = await asyncio.to_thread(count_local)
+        local = {key for p, key in keys if verified(p, key)}
+        return sum(key in local for _, key in keys), len(keys), period_coverage(item.geometry, groups, local, grid)
+    local, total, rows = await asyncio.to_thread(count_local)
     if offline and local < total:
         raise ValueError("Provider unavailable and the cached numeric inputs are incomplete.")
     if not offline:
@@ -140,6 +147,6 @@ async def resolve(item, db, roots):
     evidence = f"{summary} {local}/{total} verified band windows already local."
     if offline:
         evidence += " Provider offline; using the saved scene inventory."
-    return plan, {"state": state, "product": ndsi.COLLECTION, "summary": evidence, "local": local, "required_count": total,
+    return plan, {"state": state, "rows": rows, "product": ndsi.COLLECTION, "summary": evidence, "local": local, "required_count": total,
                   "required": [*descriptor(item.index_type)["bands"], "scl"], "periods": list(sorted(groups)),
                   "scenes": [s["id"] for scenes in groups.values() for s in scenes]}

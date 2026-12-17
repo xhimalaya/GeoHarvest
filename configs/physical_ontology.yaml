@@ -1,0 +1,355 @@
+version: "1.0.0"
+region: "Ladakh_Third_Pole"
+
+equations:
+  teleconnection_modulation:
+    equation_id: "teleconnection_modulation"
+    name: "Synoptic Western Disturbance Teleconnection Modulation"
+    formula: "WD(t) = f(NAO(t-tau), ENSO(t-tau))"
+    description: "Large-scale North Atlantic and Pacific modes modulate winter/spring Western Disturbance storm tracks into the Western Himalaya."
+    citation: "Dimri et al. (2015), Reviews of Geophysics; Yadav et al. (2009), GRL"
+
+  synoptic_moisture_flux:
+    equation_id: "synoptic_moisture_flux"
+    name: "Orographic Moisture Flux and Solid Precipitation"
+    formula: "P(t) = g(WD(t-tau), RH(t-tau), topography)"
+    description: "Western Disturbance moisture convergence over Ladakh mountain barriers governs solid precipitation accumulation."
+    citation: "Dimri & Dash (2012), Int. J. Climatol."
+
+  degree_day_melt:
+    equation_id: "degree_day_melt"
+    name: "Positive Degree-Day Snowmelt and Sublimation Proxy"
+    formula: "M = DDF * max(0, T_air - T_0) + k_rad * SW_in + k_wind * U"
+    description: "Positive air temperature, incoming solar radiation, and high-altitude wind sublimation deplete snow cover."
+    citation: "Hock (2003), Journal of Hydrology; Azam et al. (2018), Science"
+
+  snow_albedo_feedback:
+    equation_id: "snow_albedo_feedback"
+    name: "Snow-Albedo Radiative Surface Cooling Feedback"
+    formula: "R_net = (1 - alpha(SCF)) * SW_in + LW_net"
+    description: "Higher fractional snow cover increases surface albedo, lowering absorbed shortwave energy and land surface temperature."
+    citation: "Qu & Hall (2007), J. Climate"
+
+  elevation_lapse_rate:
+    equation_id: "elevation_lapse_rate"
+    name: "Topographic Temperature Lapse Rate"
+    formula: "T(z) = T(z_0) - gamma * (z - z_0), gamma ~= 6.5 degC/km"
+    description: "Elevation stratification controls freezing level, rain-snow partitioning, and thermal anomalies across Ladakh bands."
+    citation: "Immerzeel et al. (2014), Hydrology and Earth System Sciences"
+
+  energy_balance_proxy:
+    equation_id: "energy_balance_proxy"
+    name: "Surface Thermal & Evaporative Energy Balance"
+    formula: "LST = h(T_air, SW_in, SCF, SM)"
+    description: "Land surface temperature responds positively to air temperature and incoming radiation and negatively to snow cover and soil moisture evaporative cooling."
+    citation: "Seneviratne et al. (2010), Earth-Science Reviews"
+
+  remote_sensing_retrieval:
+    equation_id: "remote_sensing_retrieval"
+    name: "Optical NDSI and Microwave SAR Snow State Proxy"
+    formula: "SCF_est = psi(NDSI, SAR_wet_snow, cloud_fraction)"
+    description: "Optical NDSI and all-weather SAR backscatter provide complementary satellite snowpack state observations."
+    citation: "Hall et al. (2002), Remote Sensing of Environment; Nagler et al. (2016)"
+
+  dynamical_forecast_prior:
+    equation_id: "dynamical_forecast_prior"
+    name: "ECMWF SEAS5 Dynamical Seasonal Prior"
+    formula: "SCF_anom(t) = beta * SEAS5_snow_anom(t-tau) + eps"
+    description: "Bias-corrected dynamical seasonal ensemble reforecast provides an exogenous large-scale boundary-condition prior."
+    citation: "Johnson et al. (2019), Geoscientific Model Development (ECMWF SEAS5)"
+
+nodes:
+  - name: "snow_cover_pct"
+    category: "cryosphere"
+    units: "%"
+    valid_range: [0.0, 100.0]
+    exogenous_driver: false
+    description: "Fractional snow cover percentage across the spatial elevation band."
+
+  - name: "lst_c"
+    category: "thermal"
+    units: "degC"
+    valid_range: [-75.0, 70.0]
+    exogenous_driver: false
+    description: "Monthly mean land surface temperature in degrees Celsius."
+
+  - name: "air_temp_c"
+    category: "thermal"
+    units: "degC"
+    valid_range: [-65.0, 55.0]
+    exogenous_driver: false
+    description: "Near-surface (2m) air temperature stratified by elevation band."
+
+  - name: "precip_mm"
+    category: "hydrological"
+    units: "mm/month"
+    valid_range: [0.0, 1500.0]
+    exogenous_driver: false
+    description: "Monthly accumulated total precipitation."
+
+  - name: "solar_rad_wm2"
+    category: "radiative"
+    units: "W/m^2"
+    valid_range: [0.0, 600.0]
+    exogenous_driver: true
+    description: "Incoming surface shortwave solar radiation (exogenous radiative forcing)."
+
+  - name: "wind_ms"
+    category: "atmospheric"
+    units: "m/s"
+    valid_range: [0.0, 60.0]
+    exogenous_driver: false
+    description: "Near-surface wind speed driving snow redistribution and sublimation."
+
+  - name: "rh_pct"
+    category: "atmospheric"
+    units: "%"
+    valid_range: [0.0, 100.0]
+    exogenous_driver: false
+    description: "Near-surface relative humidity."
+
+  - name: "soil_moisture"
+    category: "hydrological"
+    units: "m^3/m^3"
+    valid_range: [0.0, 1.0]
+    exogenous_driver: false
+    description: "Volumetric top-layer soil moisture controlling evaporative cooling."
+
+  - name: "ndsi"
+    category: "remote_sensing"
+    units: "index"
+    valid_range: [-1.0, 1.0]
+    exogenous_driver: false
+    description: "Optical Normalized Difference Snow Index (occluded under heavy cloud)."
+
+  - name: "cloud_fraction"
+    category: "atmospheric"
+    units: "fraction"
+    valid_range: [0.0, 1.0]
+    exogenous_driver: false
+    description: "Fractional cloud cover governing optical satellite occlusion."
+
+  - name: "sar_wet_snow"
+    category: "remote_sensing"
+    units: "index"
+    valid_range: [0.0, 1.0]
+    exogenous_driver: false
+    description: "All-weather microwave SAR wet-snow index resilient to cloud cover."
+
+  - name: "seas5_snow_anom"
+    category: "dynamical_forecast"
+    units: "sigma"
+    valid_range: [-10.0, 10.0]
+    exogenous_driver: true
+    description: "ECMWF SEAS5 dynamical seasonal snow anomaly forecast (exogenous prior)."
+
+  - name: "nao_index"
+    category: "teleconnection"
+    units: "sigma"
+    valid_range: [-6.0, 6.0]
+    exogenous_driver: true
+    description: "North Atlantic Oscillation index modulating Eurasian wave trains."
+
+  - name: "enso_index"
+    category: "teleconnection"
+    units: "degC_anom"
+    valid_range: [-5.0, 5.0]
+    exogenous_driver: true
+    description: "El Nino-Southern Oscillation Nino3.4 index (large-scale exogenous driver)."
+
+  - name: "wd_index"
+    category: "teleconnection"
+    units: "sigma"
+    valid_range: [-6.0, 6.0]
+    exogenous_driver: true
+    description: "Western Disturbance synoptic activity index (exogenous to local Ladakh surface)."
+
+edges:
+  - source: "enso_index"
+    target: "wd_index"
+    relationship: "teleconnection_modulation"
+    expected_sign: "ambiguous"
+    allowed_lags_months: [1, 2, 3]
+    forbidden_reverse: true
+    equation_id: "teleconnection_modulation"
+    citation: "Yadav et al. (2009), GRL"
+
+  - source: "nao_index"
+    target: "wd_index"
+    relationship: "teleconnection_modulation"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2, 3]
+    forbidden_reverse: true
+    equation_id: "teleconnection_modulation"
+    citation: "Dimri et al. (2015), Reviews of Geophysics"
+
+  - source: "wd_index"
+    target: "precip_mm"
+    relationship: "synoptic_moisture_delivery"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: true
+    equation_id: "synoptic_moisture_flux"
+    citation: "Dimri & Dash (2012), Int. J. Climatol."
+
+  - source: "wd_index"
+    target: "snow_cover_pct"
+    relationship: "winter_snowfall_forcing"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2, 3]
+    forbidden_reverse: true
+    equation_id: "synoptic_moisture_flux"
+    citation: "Dimri et al. (2015), Reviews of Geophysics"
+
+  - source: "wd_index"
+    target: "cloud_fraction"
+    relationship: "synoptic_cloud_generation"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: true
+    equation_id: "synoptic_moisture_flux"
+    citation: "Dimri et al. (2015), Reviews of Geophysics"
+
+  - source: "rh_pct"
+    target: "precip_mm"
+    relationship: "moisture_availability"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: false
+    equation_id: "synoptic_moisture_flux"
+    citation: "Dimri & Dash (2012), Int. J. Climatol."
+
+  - source: "cloud_fraction"
+    target: "rh_pct"
+    relationship: "moist_boundary_layer_coupling"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: false
+    equation_id: "synoptic_moisture_flux"
+    citation: "Dimri & Dash (2012), Int. J. Climatol."
+
+  - source: "precip_mm"
+    target: "snow_cover_pct"
+    relationship: "solid_precip_accumulation"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2, 3]
+    forbidden_reverse: true
+    equation_id: "synoptic_moisture_flux"
+    citation: "Immerzeel et al. (2014), HESS"
+
+  - source: "precip_mm"
+    target: "soil_moisture"
+    relationship: "infiltration_recharge"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: true
+    equation_id: "energy_balance_proxy"
+    citation: "Seneviratne et al. (2010), Earth-Science Reviews"
+
+  - source: "snow_cover_pct"
+    target: "soil_moisture"
+    relationship: "snowmelt_soil_recharge"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: true
+    equation_id: "degree_day_melt"
+    citation: "Hock (2003), Journal of Hydrology"
+
+  - source: "air_temp_c"
+    target: "snow_cover_pct"
+    relationship: "thermal_melt_depletion"
+    expected_sign: "negative"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: false
+    equation_id: "degree_day_melt"
+    citation: "Hock (2003), Journal of Hydrology"
+
+  - source: "solar_rad_wm2"
+    target: "snow_cover_pct"
+    relationship: "radiative_melt_sublimation"
+    expected_sign: "negative"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: true
+    equation_id: "degree_day_melt"
+    citation: "Azam et al. (2018), Science"
+
+  - source: "solar_rad_wm2"
+    target: "air_temp_c"
+    relationship: "radiative_boundary_layer_heating"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: true
+    equation_id: "energy_balance_proxy"
+    citation: "Seneviratne et al. (2010), Earth-Science Reviews"
+
+  - source: "wind_ms"
+    target: "snow_cover_pct"
+    relationship: "wind_scour_and_sublimation"
+    expected_sign: "negative"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: true
+    equation_id: "degree_day_melt"
+    citation: "Azam et al. (2018), Science"
+
+  - source: "air_temp_c"
+    target: "lst_c"
+    relationship: "sensible_heat_coupling"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: false
+    equation_id: "energy_balance_proxy"
+    citation: "Immerzeel et al. (2014), HESS"
+
+  - source: "solar_rad_wm2"
+    target: "lst_c"
+    relationship: "shortwave_surface_heating"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: true
+    equation_id: "energy_balance_proxy"
+    citation: "Qu & Hall (2007), J. Climate"
+
+  - source: "snow_cover_pct"
+    target: "lst_c"
+    relationship: "snow_albedo_cooling"
+    expected_sign: "negative"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: false
+    equation_id: "snow_albedo_feedback"
+    citation: "Qu & Hall (2007), J. Climate"
+
+  - source: "soil_moisture"
+    target: "lst_c"
+    relationship: "evaporative_cooling"
+    expected_sign: "negative"
+    allowed_lags_months: [1, 2]
+    forbidden_reverse: false
+    equation_id: "energy_balance_proxy"
+    citation: "Seneviratne et al. (2010), Earth-Science Reviews"
+
+  - source: "ndsi"
+    target: "snow_cover_pct"
+    relationship: "optical_snow_proxy"
+    expected_sign: "positive"
+    allowed_lags_months: [1]
+    forbidden_reverse: false
+    equation_id: "remote_sensing_retrieval"
+    citation: "Hall et al. (2002), Remote Sensing of Environment"
+
+  - source: "sar_wet_snow"
+    target: "snow_cover_pct"
+    relationship: "microwave_wet_snow_proxy"
+    expected_sign: "ambiguous"
+    allowed_lags_months: [1]
+    forbidden_reverse: false
+    equation_id: "remote_sensing_retrieval"
+    citation: "Nagler et al. (2016), Remote Sensing"
+
+  - source: "seas5_snow_anom"
+    target: "snow_cover_pct"
+    relationship: "dynamical_forecast_prior"
+    expected_sign: "positive"
+    allowed_lags_months: [1, 2, 3]
+    forbidden_reverse: true
+    equation_id: "dynamical_forecast_prior"
+    citation: "Johnson et al. (2019), GMD"

@@ -244,6 +244,8 @@
         <button v-if="running && !shared" type="button" class="tool gh-btn-secondary" @click="cancelRun">Cancel calculation</button>
         <p v-if="state.error" class="gh-error text-[12px]" role="alert">{{ state.error }}</p>
 
+        <a v-if="!shared && state.job_id" :href="'/atlas/rasters?job=' + encodeURIComponent(state.job_id)" class="text-xs underline">Open job in Atlas</a>
+
         <!-- Transparent STAC Scene Auto-Budgeting Notice -->
         <p
           v-if="state.discovery_summary"
@@ -266,7 +268,7 @@
               Processed {{ state.processed_dates }} / {{ state.total_dates }} period(s) — Share link is live now.
             </template>
             <template v-else>
-              Querying Sentinel-2 L2A STAC catalog (cloud ≤ {{ Math.round(maxCloudCover) }}%)…
+              {{ isElevation ? 'Calculating surface-height statistics…' : 'Preparing Sentinel-2 scenes…' }}
             </template>
           </p>
         </div>
@@ -483,6 +485,7 @@
           <p v-if="selectedDayMeta" class="text-[11px] font-mono gh-text-muted">
             {{ indexCode }} range: {{ selectedDayMeta.min?.toFixed(3) ?? '—' }} to {{ selectedDayMeta.max?.toFixed(3) ?? '—' }}
             <span v-if="selectedDayMeta.mean != null"> · mean {{ selectedDayMeta.mean.toFixed(3) }}</span>
+            <span v-if="selectedDayMeta.aoi_cells"> · {{ selectedDayMeta.valid_cells }} / {{ selectedDayMeta.aoi_cells }} valid cells</span>
             <span v-if="selectedDayMeta.scene_count"> · {{ selectedDayMeta.scene_count }} Sentinel-2 scene(s)</span>
           </p>
         </div>
@@ -661,6 +664,8 @@ interface OutputMeta {
   max: number | null
   mean?: number | null
   scenes?: string[]
+  valid_cells?: number
+  aoi_cells?: number
   scene_count: number
 }
 
@@ -678,6 +683,9 @@ interface PixelSample {
 
 interface MapState {
   revision: number
+  view?: { period?: string }
+  assessment_id?: string
+  attempt?: number
   job_id?: string
   coverage?: { scenes?: string[] }
   tables?: Array<Array<{ count: number; min: number | null; max: number | null; mean: number | null; unit: string }>>
@@ -722,7 +730,7 @@ const FALLBACK_INDICES: SpectralIndexSpec[] = [
 ]
 
 const props = defineProps<{ mapId: string; shared?: boolean }>()
-const emit = defineEmits<{ close: []; indexChanged: [indexType: string]; progress: [state: { id?: string; revision: number; status: string; detail: string }] }>()
+const emit = defineEmits<{ close: []; indexChanged: [indexType: string]; progress: [state: { id?: string; layer?: string; revision: number; status: string; detail: string }] }>()
 const router = useRouter()
 const harvest = useHarvestStore()
 const isElevation = computed(() => state.value?.index_type === 'elevation_summary')
@@ -841,8 +849,6 @@ function applyState(next: MapState) {
     }
   }
   state.value = next
-  emit('progress', { id: next.id, revision: next.revision, status: next.status,
-    detail: [next.discovery_summary, next.processing_date, next.total_dates ? next.processed_dates + '/' + next.total_dates + ' outputs' : '', next.error].filter(Boolean).join(' · ') })
   if (next.index_type) {
     indexType.value = next.index_type
   }
@@ -855,9 +861,18 @@ function applyState(next: MapState) {
   start.value = next.start_date || ''
   end.value = next.end_date || ''
   if (!next.dates.includes(selectedDay.value)) {
-    const requested = new URLSearchParams(location.search).get('date')
+    const requested = new URLSearchParams(location.search).get('date') || next.view?.period
     selectedDay.value = requested && next.dates.includes(requested) ? requested : next.dates[next.dates.length - 1] || ''
   }
+  reportProgress()
+}
+
+function reportProgress() {
+  const next = state.value
+  if (!next) return
+  emit('progress', { id: next.id, layer: selectedDay.value || undefined, revision: next.revision, status: next.status,
+    detail: [next.discovery_summary, next.processing_date, next.total_dates ? next.processed_dates + '/' + next.total_dates + ' outputs' : '', next.error].filter(Boolean).join(' · ') })
+
 }
 
 function schedule() {
@@ -915,8 +930,8 @@ function jsonPut(body: object) {
 
 function selection(geometry: object | null) {
   return api<MapState>(
-    endpoint.value + '/selection',
-    jsonPut({
+    '/api/workbench/requests/' + encodeURIComponent(props.mapId),
+    { ...jsonPut({
       geometry,
       expected_revision: state.value?.revision,
       start_date: start.value || null,
@@ -924,7 +939,7 @@ function selection(geometry: object | null) {
       index_type: indexType.value,
       composite_mode: compositeMode.value,
       max_cloud_cover: maxCloudCover.value,
-    })
+    }), method: 'PATCH' }
   )
 }
 
@@ -952,7 +967,7 @@ async function calculate() {
   if (!canRun.value) return
   stopDrawing()
   clearPixelSample()
-  await change(() => api<MapState>(endpoint.value + '/run', { method: 'POST' }))
+  await change(() => workbenchRequest('runs', { assessment_id: state.value?.assessment_id }))
 }
 
 async function unlockSelection() {
@@ -961,12 +976,18 @@ async function unlockSelection() {
   await change(() => api<MapState>(endpoint.value + '/reset', { method: 'POST' }))
 }
 
+function workbenchRequest(action: string, extra: object = {}) {
+  return api<MapState>('/api/workbench/requests/' + encodeURIComponent(props.mapId) + '/' + action,
+    { ...jsonPut({ expected_revision: state.value?.revision, ...extra }), method: 'POST' })
+}
+
 function checkCoverage() {
-  return change(() => api<MapState>(endpoint.value + '/coverage', { method: 'POST' }))
+  return change(() => workbenchRequest('coverage'))
 }
 
 function cancelRun() {
-  return change(() => api<MapState>(endpoint.value + '/cancel', { method: 'POST' }))
+  return change(() => api<MapState>('/api/workbench/runs/' + encodeURIComponent(state.value!.job_id!) + '/actions',
+    { ...jsonPut({ request_id: props.mapId, action: 'cancel', expected_attempt: state.value?.attempt }), method: 'POST' }))
 }
 
 let modify: Modify | undefined
@@ -1024,7 +1045,7 @@ async function upload(evt: Event) {
     const data = new FormData()
     data.append('file', primary)
     for (const f of files) if (f !== primary) data.append('sidecars', f)
-    const result = await api<{ normalized_geometry: object }>('/api/aoi/upload', { method: 'POST', body: data })
+    const result = await api<{ normalized_geometry: object }>('/api/aoi/upload?strict_polygon=true', { method: 'POST', body: data })
     return selection(result.normalized_geometry)
   })
 }
@@ -1068,8 +1089,9 @@ function openLegend() {
 }
 
 async function saveLegend() {
-  const query = scope.value === 'default' ? '' : '?day=' + scope.value
-  if (await change(() => api<MapState>(endpoint.value + '/legend' + query, jsonPut(form.value)))) {
+  const patch = { expected_revision: state.value?.revision, legend: form.value, period: scope.value === 'default' ? null : scope.value }
+  if (await change(() => api<MapState>('/api/workbench/publications/' + encodeURIComponent(props.mapId) + '/view',
+    { ...jsonPut(patch), method: 'PATCH' }))) {
     editingLegend.value = false
   }
 }
@@ -1159,6 +1181,7 @@ const tileUrl = computed(() => {
 
 watch(tileUrl, (url) => raster.setSource(url ? new XYZ({ url, wrapX: false, transition: 0 }) : null))
 watch(selectedDay, () => {
+  reportProgress()
   if (shareLinkUrl.value && state.value) {
     const url = new URL('/maps/' + state.value.share_id, location.origin)
     if (selectedDay.value) url.searchParams.set('date', selectedDay.value)

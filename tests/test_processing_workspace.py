@@ -221,7 +221,8 @@ async def test_execute_recipe_on_folder_processes_all_tiffs_and_ndsi(isolated_wo
     }
 
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as async_client:
+    from workspace_client import EDITOR_AUTH
+    async with httpx.AsyncClient(transport=transport, base_url="http://testserver", auth=EDITOR_AUTH) as async_client:
         # 1. Execute s2-aoi-cog across entire scene folder (processes all 3 TIFFs)
         res_cog = await async_client.post(
             "/api/processing/execute",

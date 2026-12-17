@@ -1,0 +1,39 @@
+# GeoHarvest AI — Phase 4 Expanding-Window Rolling-Origin Hindcast Defaults
+# Fixed scientific split: 1981-2000 burn-in | 2001-2020 OOF | 2021-2025 untouched blind test
+
+target_variables:
+  - snow_cover_anomaly
+  - lst_anomaly
+
+lead_months:
+  - 1
+  - 3
+
+experts:
+  - rf_baseline
+  - xgb_baseline
+  - static_gnn
+  - physics_gnn
+  - climatology
+  - thermodynamic
+  - atmospheric
+  - satellite
+  - dynamical_seas5
+
+split:
+  burn_in_end: "2000-12-01"
+  oof_start: "2001-01-01"
+  oof_end: "2020-12-01"
+  blind_start: "2021-01-01"
+  blind_end: "2025-12-01"
+  refit_stride_months: 12
+
+use_causal_discovery: true
+gnn_epochs: 25
+sensor_qc_mode: per_fold
+rolling_error_window_months: 24
+seed: 42
+ontology_path: "configs/physical_ontology.yaml"
+data_sources_path: "configs/data_sources.yaml"
+output_dir: "artifacts/hindcasts"
+mlflow_tracking_dir: "mlruns"

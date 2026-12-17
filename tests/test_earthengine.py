@@ -1,10 +1,10 @@
 import pytest
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 from backend.app.main import app
 from backend.core.earthengine.catalog import ee_catalog, CURATED_EE_DATASETS
 from backend.core.earthengine.auth import ee_auth_manager
 
-client = TestClient(app)
+client = editor_client(app)
 
 
 def test_ee_status_endpoint():

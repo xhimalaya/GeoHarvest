@@ -57,7 +57,8 @@ class AOIEngine:
     def validate_and_analyze(
         cls,
         geojson_data: Optional[Dict[str, Any]] = None,
-        bbox: Optional[List[float]] = None
+        bbox: Optional[List[float]] = None,
+        *, strict_polygon: bool = False,
     ) -> Dict[str, Any]:
         """Validates geometry, normalizes to EPSG:4326, and calculates area and bounding box."""
         try:
@@ -93,6 +94,8 @@ class AOIEngine:
                 }
 
             # Check validity and fix self-intersections if needed
+            if strict_polygon and (not geom.is_valid or geom.geom_type not in {"Polygon", "MultiPolygon"}):
+                raise ValueError("Select a valid polygon without self-intersections.")
             if not geom.is_valid:
                 geom = shapely.validation.make_valid(geom)
 

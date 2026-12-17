@@ -6,6 +6,9 @@ import traceback
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.ai.models import ThematicMap
+from backend.core.processing.workflows.coverage import register_inputs
+from backend.core.processing.workflows.publication import bind_result
 from backend.app.dependencies.config import settings
 from backend.app.dependencies.database import SessionLocal
 from backend.app.models.models import Job, JobStatus, ProcessingTask
@@ -22,7 +25,7 @@ def workflow_root():
     return settings.data_dir / "processed" / "workflows"
 
 
-def submit(db: Session, plan: dict, name: str) -> Job:
+def submit(db: Session, plan: dict, name: str, *, commit=True) -> Job:
     job_id = f"raster_{plan['key']}"
     job = db.get(Job, job_id)
     if not job:
@@ -32,14 +35,16 @@ def submit(db: Session, plan: dict, name: str) -> Job:
             input_assets=list(dict.fromkeys(file["asset_id"] for source in plan.get("sources", {}).values()
                                             for file in source["files"] if file["asset_id"])),
         )
-        db.add_all((job, task))
         try:
-            db.commit()
+            with db.begin_nested():
+                db.add_all((job, task))
+                db.flush()
         except IntegrityError:
-            db.rollback()
             job = db.get(Job, job_id)
             if job is None:
                 raise
+    if commit:
+        db.commit()
     return job
 
 
@@ -65,12 +70,16 @@ async def run(job_id, broadcast):
     try:
         if plan.get("kind") in ("ndsi", "spectral_index"):
             manifest = await ndsi.execute(job_id, plan, workflow_root())
+            if plan.get("groups"):
+                with SessionLocal.begin() as catalogue:
+                    register_inputs(catalogue, workflow_root().parent / "workbench-inputs", manifest, plan["groups"])
         else:
             operators = {(step["operator"], step["version"]): OPERATORS[step["operator"], step["version"]]
                          for step in plan["steps"]}
             manifest = await GeoProcessExecutor.run_cpu_bound(execute_workflow, plan, workflow_root(), operators)
     except Exception as exc:
         logger.error("Raster workflow %s failed\n%s", job_id, traceback.format_exc())
+        manifest = None
         error = str(exc)[:1000]
 
     with SessionLocal() as db:
@@ -90,6 +99,8 @@ async def run(job_id, broadcast):
         task.error = error
         if manifest is not None:
             task.checkpoint = {"manifest": manifest}
+            for item in db.query(ThematicMap).filter_by(job_id=job_id).with_for_update():
+                bind_result(db, item, job_id, manifest)
             task.output_assets = [item["filename"] for item in manifest["outputs"] if item["kind"] == "raster"]
         db.commit()
     broadcast({"type": "job_status", "job_id": job_id, "status": status.value, "progress": progress})

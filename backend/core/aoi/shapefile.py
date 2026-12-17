@@ -12,7 +12,7 @@ MAX_BYTES = 32 * 1024 * 1024
 EXTENSIONS = {".shp", ".shx", ".dbf", ".prj", ".cpg"}
 
 
-def read_shapefile(parts: dict[str, bytes], zipped: bool) -> dict:
+def read_shapefile(parts: dict[str, bytes], zipped: bool, strict_polygon: bool = False) -> dict:
     if zipped:
         with ZipFile(BytesIO(next(iter(parts.values())))) as archive:
             entries = [e for e in archive.infolist() if not e.is_dir() and "__MACOSX" not in Path(e.filename).parts
@@ -38,4 +38,6 @@ def read_shapefile(parts: dict[str, bytes], zipped: bool) -> dict:
         shapes = frame.to_crs(4326).geometry.dropna()
         if shapes.empty or not shapes.geom_type.isin(["Polygon", "MultiPolygon"]).all():
             raise ValueError("Choose a polygon or multipolygon shapefile.")
+        if strict_polygon and not shapes.is_valid.all():
+            raise ValueError("The shapefile contains an invalid polygon.")
         return mapping(shapes.make_valid().union_all())

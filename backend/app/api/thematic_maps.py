@@ -12,6 +12,7 @@ from shapely.geometry import mapping
 from sqlalchemy.orm import Session
 
 from backend.ai.models import ThematicMap
+from backend.core.processing.workflows.publication import bind_result
 from backend.app.dependencies.database import get_db
 from backend.app.models.models import Job, JobStatus, ProcessingTask
 from backend.core.jobs.engine import job_engine
@@ -27,6 +28,7 @@ from backend.core.processing.workflows.ndsi import (
     sample_point,
 )
 from backend.core.processing.workflows.plan import _normalized_aoi
+from backend.core.processing.workflows.publication import request_snapshot
 
 router = APIRouter(prefix="/api/thematic-maps", tags=["thematic-maps"])
 Color = Annotated[str, Field(pattern="^#[0-9a-fA-F]{6}$")]
@@ -81,7 +83,7 @@ def _default_legend_for(index_type: str | None) -> dict:
 def result_manifest(db, item):
     task = db.get(ProcessingTask, item.job_id) if item.job_id else None
     manifest = (task.checkpoint or {}).get("manifest", {}) if task else {}
-    if not manifest.get("outputs") and item.previous_job_id:
+    if item.previous_job_id and (not manifest.get("outputs") or (task and task.status != "completed")):
         previous = db.get(ProcessingTask, item.previous_job_id)
         if previous:
             return (previous.checkpoint or {}).get("manifest", {})
@@ -106,10 +108,11 @@ def map_state(db, item, *, shared=False):
         band = output["bands"][0]
         meta.append({"date": layer_key(output), "label": output.get("label") or output.get("date") or band["name"],
                      "unit": band["unit"], "min": band.get("min"), "max": band.get("max"), "mean": band.get("mean"),
+                     "valid_cells": output.get("valid_cells"), "aoi_cells": output.get("aoi_cells"),
                      "scene_count": len(output.get("scenes") or []), "scenes": output.get("scenes", [])})
     coverage = (item.assessment or {}).get("coverage")
     state = {
-        "share_id": item.share_id, "revision": item.revision, "index_type": idx, "index_spec": spec,
+        "share_id": item.share_id, "view": item.display or {}, "revision": item.revision, "index_type": idx, "index_spec": spec,
         "geometry": item.geometry, "start_date": item.start_date, "end_date": item.end_date,
         "max_cloud_cover": item.max_cloud_cover, "composite_mode": item.composite_mode or "daily",
         "legends": {"default": spec["default_legend"], **(item.legends or {})},
@@ -123,7 +126,8 @@ def map_state(db, item, *, shared=False):
         "available_indices": [spec] if idx == ELEVATION else list_index_specs(),
     }
     if not shared:
-        state.update(id=item.id, job_id=item.job_id)
+        state.update(id=item.id, job_id=item.job_id, assessment_id=(item.assessment or {}).get("id"),
+                     attempt=task.attempt_count if task else 0)
     return state
 
 
@@ -168,6 +172,7 @@ def create_thematic_map(req: CreateThematicMapRequest | None = None, db: Session
         composite_mode=mode,
         legends={"default": _default_legend_for(idx)},
     )
+    item.selection_history = [request_snapshot(item, 1, req.geometry)]
     db.add(item)
     db.commit()
     db.refresh(item)
@@ -189,7 +194,10 @@ def set_selection(key: str, selection: Selection, db: Session = Depends(get_db))
     item = lookup(db, key, lock=True)
     if selection.expected_revision is not None and selection.expected_revision != item.revision:
         raise HTTPException(409, "The draft changed. Reload the selection.")
-    if item.job_id and db.get(Job, item.job_id).status not in {JobStatus.FAILED, JobStatus.CANCELLED}:
+    job = db.get(Job, item.job_id) if item.job_id else None
+    if job and job.status == JobStatus.COMPLETED and selection.expected_revision is not None:
+        item.previous_job_id = item.job_id
+    elif job and job.status not in {JobStatus.FAILED, JobStatus.CANCELLED}:
         raise HTTPException(409, "This calculation already has an AOI and date range.")
     if selection.start_date and selection.end_date and selection.start_date > selection.end_date:
         raise HTTPException(422, "The end date must be on or after the start date.")
@@ -234,9 +242,8 @@ def set_selection(key: str, selection: Selection, db: Session = Depends(get_db))
             setattr(item, field, value.isoformat() if value else None)
     if item.start_date and item.end_date and item.start_date > item.end_date:
         raise HTTPException(422, "The end date must be on or after the start date.")
-    item.selection_history = [*(item.selection_history or []), {"revision": item.revision + 1, "aoi": item.geometry,
-                              "submitted_geometry": selection.geometry if "geometry" in selection.model_fields_set else None,
-                              "start_date": item.start_date, "end_date": item.end_date}]
+    snapshot = request_snapshot(item, item.revision + 1, selection.geometry)
+    item.selection_history = [*(item.selection_history or []), snapshot]
     item.revision += 1
     item.assessment = None
     item.job_id = None
@@ -252,7 +259,7 @@ async def assess(item, db):
         raise HTTPException(422, str(exc)) from exc
     except httpx.HTTPError as exc:
         raise HTTPException(503, "Provider coverage is unknown. Retry discovery.") from exc
-    assessment = {"plan": plan, "coverage": coverage, "revision": revision,
+    assessment = {"id": plan["key"], "plan": plan, "coverage": coverage, "revision": revision,
                   "checked_at": datetime.now(timezone.utc).isoformat()}
     updated = db.query(ThematicMap).filter_by(id=item.id, revision=revision).update(
         {"assessment": assessment}, synchronize_session=False)
@@ -280,14 +287,23 @@ async def run(key: str, db: Session = Depends(get_db)):
         if job.status in {JobStatus.FAILED, JobStatus.CANCELLED}:
             job_engine.restart_job(previous, db)
         return map_state(db, item)
-    assessment = item.assessment or await assess(item, db)
-    job = jobs.submit(db, assessment["plan"], descriptor(item.index_type)["name"])
+    assessment = item.assessment
+    if not assessment or assessment["revision"] != item.revision:
+        assessment = await assess(item, db)
+    # Reserve this revision before inserting a job. The request binding and job
+    # commit together even when another submit races on SQLite.
     claimed = db.query(ThematicMap).filter_by(id=key, revision=assessment["revision"], job_id=None).update(
-        {"job_id": job.id}, synchronize_session=False)
-    db.commit()
+        {"revision": assessment["revision"]}, synchronize_session=False)
     db.refresh(item)
-    if not claimed and item.job_id != job.id:
+    if not claimed:
+        if item.revision == assessment["revision"] and item.job_id:
+            return map_state(db, item)
         raise HTTPException(409, "The draft changed before submission.")
+    job = jobs.submit(db, assessment["plan"], descriptor(item.index_type)["name"], commit=False)
+    item.job_id = job.id
+    if job.status == JobStatus.COMPLETED:
+        bind_result(db, item, job.id, result_manifest(db, item))
+    db.commit()
     if job.status == JobStatus.QUEUED:
         job_engine.enqueue_workflow(job.id)
     elif job.status in {JobStatus.FAILED, JobStatus.CANCELLED}:
@@ -329,7 +345,10 @@ def set_legend(key: str, legend: Legend, day: str | None = None, db: Session = D
     item = lookup(db, key, lock=True)
     if day and day not in map_state(db, item)["dates"]:
         raise HTTPException(422, "This date has no published layer.")
+    if item.index_type != ELEVATION and not (-1 <= legend.low < legend.high <= 1):
+        raise HTTPException(422, "Select a spectral legend range within −1 to 1.")
     item.legends = {**(item.legends or {}), day if day else "default": legend.model_dump(mode="json")}
+    item.revision += 1
     db.commit()
     return map_state(db, item)
 
@@ -340,6 +359,7 @@ def reset_date_legend(key: str, day: str, db: Session = Depends(get_db)):
     legends = dict(item.legends or {})
     legends.pop(day, None)
     item.legends = legends
+    item.revision += 1
     db.commit()
     return map_state(db, item)
 

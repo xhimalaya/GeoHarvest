@@ -6,7 +6,7 @@ from statistics import median
 from time import perf_counter, sleep
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 import numpy as np
 from PIL import Image
 import pytest
@@ -33,7 +33,7 @@ def atlas(tmp_path, monkeypatch):
     downloads = tmp_path / "downloads"
     downloads.mkdir()
     monkeypatch.setattr(settings, "downloads_dir", downloads)
-    with TestClient(app) as client:
+    with editor_client(app) as client:
         yield client, downloads
 
 
@@ -326,8 +326,112 @@ def test_startup_recovers_interrupted_workflow(tmp_path, monkeypatch, fixtures_d
     job.status = JobStatus.RUNNING
     db_session.commit()
     result_url = f"{API}/{job.id}/result"
-    assert TestClient(app).get(result_url).status_code == 409
-    with TestClient(app) as client:
+    assert editor_client(app).get(result_url).status_code == 409
+    with editor_client(app) as client:
         result = _wait(client, {"status_url": f"/api/jobs/{job.id}", "result_url": result_url})
         assert result["key"] == plan["key"]
         assert client.get(result["outputs"][0]["export"]).status_code == 200
+
+
+def test_workbench_dsm_shared_statistics(atlas, db_session):
+    from fastapi.testclient import TestClient
+    from concurrent.futures import ThreadPoolExecutor
+
+    editor, downloads = atlas
+    reader = TestClient(app)
+    scene = "Copernicus_DSM_COG_10_N34_00_E077_00_DEM"
+    path = _raster(downloads / (scene + ".tif"), np.array([[100, 150], [200, -9999]], dtype="float32"),
+                   "EPSG:4326", from_origin(77.5, 34.2, 0.001, 0.001))
+    with rasterio.open(path, "r+") as ds:
+        ds.update_tags(COLLECTION="cop-dem-glo-30", SCENE_ID=scene)
+        aoi = mapping(box(*ds.bounds))
+    draft = editor.post("/api/thematic-maps/create", json={"index_type": "elevation_summary", "geometry": aoi}).json()
+    request = "/api/workbench/requests/" + draft["id"]
+    rev = {"expected_revision": draft["revision"]}
+    checked = editor.post(request + "/coverage", json=rev).json()
+    assert checked["coverage"]["state"] == "local"
+    assert editor.post(request + "/runs", json={**rev, "assessment_id": "outdated"}).status_code == 409
+    def submit():
+        res = editor.post(request + "/runs", json={**rev, "assessment_id": checked["assessment_id"]})
+        assert res.status_code == 202, res.text
+        return res.json()
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one, two = list(pool.map(lambda _: submit(), range(2)))
+    assert one["job_id"] == two["job_id"]
+    public = "/api/workbench/shared/" + draft["share_id"]
+    for _ in range(200):
+        status = editor.get(one["status_url"]).json()
+        if status["status"] == "COMPLETED":
+            break
+        assert status["status"] != "FAILED", status
+        sleep(0.025)
+    assert status["status"] == "COMPLETED"
+    table = reader.get(public + "/tables/summary").json()["rows"][0]
+    assert (table["count"], table["min"], table["mean"], table["max"], table["unit"]) == (3, 100, 150, 200, "m")
+    sample = reader.get(public + "/layers/height/point", params={"lon": 77.5005, "lat": 34.1995}).json()
+    assert sample["valid"] and sample["value"] == 100 and sample["unit"] == "m"
+    outside = reader.get(public + "/layers/height/point", params={"lon": 77.5015, "lat": 34.1985}).json()
+    assert outside["value"] is None
+    assert reader.get(public + "/layers/height/export.tif").status_code == 200
+    assert reader.get(one["status_url"]).status_code == 401
+    preview = editor.post("/api/workbench/previews", json={"request_id": draft["id"], "job_id": one["job_id"]}).json()
+    publish = "/api/workbench/publications/" + draft["id"] + "/versions"
+    version = editor.post(publish, json={**rev, "preview_id": preview["preview_id"]}).json()
+    assert version["share_url"].endswith(draft["share_id"])
+    assert version == editor.post(publish, json={**rev, "preview_id": preview["preview_id"]}).json()
+    assert reader.post(publish, json={**rev, "preview_id": preview["preview_id"]}).status_code == 401
+    other = editor.post("/api/thematic-maps/create", json={}).json()
+    assert reader.get("/api/workbench/shared/" + other["share_id"] + "/tables/summary").status_code == 404
+
+
+def test_failed_replacement_retains_previous_publication(atlas):
+    from backend.app.dependencies.database import SessionLocal
+    from backend.app.models.models import Job, ProcessingTask
+    from backend.ai.models import ThematicMap
+
+    client, _ = atlas
+    draft = client.post("/api/thematic-maps/create", json={"index_type": "elevation_summary"}).json()
+    with SessionLocal() as db:
+        previous = Job(id=uuid4().hex, type="raster_workflow", status=JobStatus.COMPLETED)
+        replacement = Job(id=uuid4().hex, type="raster_workflow", status=JobStatus.FAILED)
+        prior = {"outputs": [{"kind":"statistics", "id":"summary", "statistics":[{"count":3,"mean":150,"unit":"m"}]}]}
+        db.add_all([ProcessingTask(id=previous.id, job=previous, task_type="raster_workflow",
+                                   status="completed", checkpoint={"manifest":prior}),
+                    ProcessingTask(id=replacement.id, job=replacement, task_type="raster_workflow",
+                                   status="failed", attempt_count=2, checkpoint={"manifest":{"outputs":[]}})])
+        db.flush()
+        item = db.get(ThematicMap, draft["id"])
+        item.previous_job_id, item.job_id = previous.id, replacement.id
+        db.commit()
+        action_url = "/api/workbench/runs/" + replacement.id + "/actions"
+    assert client.post(action_url, json={"request_id":draft["id"],"action":"retry","expected_attempt":1}).status_code == 409
+    state = client.get("/api/workbench/shared/" + draft["share_id"]).json()
+    assert state["status"] == "FAILED" and state["tables"][0][0]["mean"] == 150
+
+
+@pytest.mark.asyncio
+async def test_superseded_worker_cannot_finalize(db_session, monkeypatch):
+    from backend.app.dependencies.database import SessionLocal
+    from backend.app.models.models import Job, ProcessingTask
+    from backend.core.processing.workflows import ndsi
+
+    key = uuid4().hex
+    job = workflow_jobs.submit(db_session, {"key": key, "kind": "spectral_index"}, "attempt fixture")
+    async def supersede(job_id, plan, root):
+        with SessionLocal() as worker:
+            task = worker.get(ProcessingTask, job_id)
+            task.attempt_count += 1
+            task.checkpoint = {"processing_date": "new attempt"}
+            worker.commit()
+        return {"outputs": [], "key": key}
+
+    monkeypatch.setattr(ndsi, "execute", supersede)
+    await workflow_jobs.run(job.id, lambda _: None)
+    db_session.expire_all()
+    assert db_session.get(Job, job.id).status == JobStatus.RUNNING
+    task = db_session.get(ProcessingTask, job.id)
+    assert task.checkpoint == {"processing_date": "new attempt"} and task.attempt_count == 2
+    # Close this synthetic attempt before another application's recovery scan.
+    db_session.get(Job, job.id).status = JobStatus.CANCELLED
+    task.status = "cancelled"
+    db_session.commit()

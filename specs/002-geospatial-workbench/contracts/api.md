@@ -68,3 +68,9 @@ On deployments with shared links, expose only the reader route group and its fro
 | Charts and tables | Column schema, units, quality/support, selected row or period | Select a chart point/table row to activate the matching map period. Missing values render as gaps. |
 | Point inspection | Layer/period and map click | Coordinates, native sample, units, QA and provenance are consistent in editor and viewer. |
 | Share | Publication ID, current read URL and revision | Copy a link as soon as the AOI is accepted. A fresh reader follows updates and can inspect permitted data throughout the lifecycle. |
+
+## M1 workspace access and recovery
+
+The FastAPI deployment uses HTTP Basic authentication for one trusted editor workspace. Sign in as `workspace`. An operator can set `GEOHARVEST_EDITOR_PASSWORD` or retrieve the generated password from `credentials/workspace-password` inside the configured data directory. Creation is atomic and the file is owner-readable. Grant the operator access to this file through the host. Existing map IDs confer no editor authority. Set the environment value and restart the service to rotate the login. Use HTTPS when the service is accessed over a network.
+
+FastAPI checks browser origin for editor requests and WebSockets. Reverse proxies should preserve the public Host and convey the HTTPS scheme through a trusted proxy configuration. The anonymous surface includes the health check, SPA assets, the shared page and its scoped GET projection, tiles, samples, tables and numeric exports. Share response bodies omit editor IDs, job controls and raw errors. At rollout, check the actual externally routed origin with separate browser profiles as described in the quickstart. The M1 test used two independent clients against a local FastAPI listener serving the built frontend.

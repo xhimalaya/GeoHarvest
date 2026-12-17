@@ -30,6 +30,12 @@ import type {
   JobMosaicClipRequest,
   MosaicClipResult,
   GeoServerLayersResponse,
+  ObservatoryDataSource,
+  ObservatoryDownloadVersion,
+  ObservatoryRetrainSchedule,
+  ObservatoryRetrainRun,
+  ObservatoryAccuracySummary,
+  ObservatoryQueryAudit,
 } from '../types'
 
 const BASE_URL = '/api'
@@ -1094,6 +1100,190 @@ export const api = {
       return { enabled: false, workspace: 'geoharvest', count: 0, layers: [] }
     }
     return res.json()
+  },
+
+  // --- AI Observatory (`/api/v1/observatory`) ---
+
+  async listObservatorySources(includeDisabled = true): Promise<ObservatoryDataSource[]> {
+    const res = await fetch(
+      `${BASE_URL}/v1/observatory/sources?include_disabled=${includeDisabled ? 'true' : 'false'}`
+    )
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to load Observatory data sources')
+    return body
+  },
+
+  async createObservatorySource(payload: Record<string, any>): Promise<ObservatoryDataSource> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/sources`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to create data source')
+    return body
+  },
+
+  async updateObservatorySource(
+    sourceId: string,
+    payload: Record<string, any>
+  ): Promise<ObservatoryDataSource> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/sources/${encodeURIComponent(sourceId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to update data source')
+    return body
+  },
+
+  async deleteObservatorySource(sourceId: string): Promise<{ source_id: string; action: string }> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/sources/${encodeURIComponent(sourceId)}`, {
+      method: 'DELETE',
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to remove data source')
+    return body
+  },
+
+  async dispatchObservatoryDownload(
+    sourceId: string,
+    payload: {
+      date_start?: string | null
+      date_end?: string | null
+      dataset_version?: string | null
+    }
+  ): Promise<ObservatoryDownloadVersion> {
+    const res = await fetch(
+      `${BASE_URL}/v1/observatory/sources/${encodeURIComponent(sourceId)}/download`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    )
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to enqueue download job')
+    return body
+  },
+
+  async listObservatoryDownloads(sourceId?: string): Promise<ObservatoryDownloadVersion[]> {
+    const qs = sourceId ? `?source_id=${encodeURIComponent(sourceId)}` : ''
+    const res = await fetch(`${BASE_URL}/v1/observatory/downloads${qs}`)
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to load Observatory downloads')
+    return body
+  },
+
+  async listObservatorySchedules(): Promise<ObservatoryRetrainSchedule[]> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/schedules`)
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to load retraining schedules')
+    return body
+  },
+
+  async createObservatorySchedule(payload: Record<string, any>): Promise<ObservatoryRetrainSchedule> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/schedules`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to create retraining schedule')
+    return body
+  },
+
+  async updateObservatorySchedule(
+    scheduleId: string,
+    payload: Record<string, any>
+  ): Promise<ObservatoryRetrainSchedule> {
+    const res = await fetch(
+      `${BASE_URL}/v1/observatory/schedules/${encodeURIComponent(scheduleId)}`,
+      {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    )
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to update retraining schedule')
+    return body
+  },
+
+  async deleteObservatorySchedule(scheduleId: string): Promise<void> {
+    const res = await fetch(
+      `${BASE_URL}/v1/observatory/schedules/${encodeURIComponent(scheduleId)}`,
+      { method: 'DELETE' }
+    )
+    if (!res.ok) {
+      const body = await res.json()
+      throw new Error(body.detail || 'Failed to delete retraining schedule')
+    }
+  },
+
+  async triggerObservatoryRetrain(payload: Record<string, any> = {}): Promise<ObservatoryRetrainRun[]> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/retrain/trigger`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to trigger retraining run')
+    return body
+  },
+
+  async listObservatoryRetrainRuns(): Promise<ObservatoryRetrainRun[]> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/retrain/runs`)
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to load retraining history')
+    return body
+  },
+
+  async getObservatoryAccuracy(params?: {
+    subregion?: string
+    target_variable?: string
+    lead_months?: number
+  }): Promise<ObservatoryAccuracySummary> {
+    const qs = new URLSearchParams()
+    if (params?.subregion) qs.set('subregion', params.subregion)
+    if (params?.target_variable) qs.set('target_variable', params.target_variable)
+    if (params?.lead_months) qs.set('lead_months', String(params.lead_months))
+    const query = qs.toString() ? `?${qs.toString()}` : ''
+    const res = await fetch(`${BASE_URL}/v1/observatory/accuracy${query}`)
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to load prediction accuracy')
+    return body
+  },
+
+  async verifyObservatoryAccuracy(cubePath?: string): Promise<any> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/accuracy/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cubePath ? { cube_path: cubePath } : {}),
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to verify predictions against cube')
+    return body
+  },
+
+  async listObservatoryQueries(search?: string): Promise<ObservatoryQueryAudit[]> {
+    const qs = search && search.trim() ? `?search=${encodeURIComponent(search.trim())}` : ''
+    const res = await fetch(`${BASE_URL}/v1/observatory/queries${qs}`)
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to load query audit log')
+    return body
+  },
+
+  async createObservatoryQuery(payload: Record<string, any>): Promise<ObservatoryQueryAudit> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/queries`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to log query audit record')
+    return body
   },
 }
 

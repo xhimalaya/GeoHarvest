@@ -11,7 +11,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 import rasterio
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 from pyproj import Transformer
 from rasterio.transform import from_origin
 
@@ -76,7 +76,7 @@ def test_enforce_strict_epsg4326_helper():
 
 def test_wms_export_strictly_saves_epsg4326(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "downloads_dir", tmp_path / "downloads")
-    client = TestClient(app)
+    client = editor_client(app)
 
     # Even if pasted URL & payload request EPSG:3857 or EPSG:32643, output must be EPSG:4326
     res = client.post(
@@ -104,7 +104,7 @@ def test_earthengine_export_strictly_saves_epsg4326(tmp_path, monkeypatch):
 
     monkeypatch.setattr(settings, "data_dir", tmp_path)
     monkeypatch.setattr(ee_auth_manager, "get_status", lambda: {"initialized": False})
-    client = TestClient(app)
+    client = editor_client(app)
 
     res = client.post(
         "/api/earthengine/export",
@@ -160,7 +160,7 @@ def test_processing_toolbox_and_raster_ops_strictly_save_epsg4326(tmp_path, monk
         "coordinates": [[[min_lon, min_lat], [max_lon, min_lat], [max_lon, max_lat], [min_lon, max_lat], [min_lon, min_lat]]],
     }
 
-    client = TestClient(app)
+    client = editor_client(app)
 
     # 1. Direct Clip on UTM raster -> EPSG:4326
     clip_res = client.post(
@@ -308,7 +308,7 @@ def test_aoi_save_normalizes_legacy_projected_crs_to_epsg4326(tmp_path, monkeypa
         ],
     }
 
-    client = TestClient(app)
+    client = editor_client(app)
     res = client.post("/api/aoi/save", json={"geojson": projected_fc, "name": "Projected AOI"})
     assert res.status_code == 200, res.text
     payload = res.json()

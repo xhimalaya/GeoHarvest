@@ -20,6 +20,7 @@ FROM python:3.11-slim-bookworm
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONPATH=/app:/app/src \
     GEOHARVEST_HOST=0.0.0.0 \
     GEOHARVEST_PORT=9009 \
     DEBIAN_FRONTEND=noninteractive \
@@ -51,8 +52,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     --extra-index-url https://pypi.org/simple/ \
     -r requirements.txt
 
-# Copy backend code, research modules, configurations, and launcher
+# Copy backend code, GeoHarvest AI modules, research modules, configurations, and launcher
 COPY backend/ ./backend/
+COPY src/ ./src/
+COPY configs/ ./configs/
 COPY research/ ./research/
 COPY resources/ ./resources/
 COPY geoharvest.py pyproject.toml ./
@@ -60,7 +63,7 @@ COPY geoharvest.py pyproject.toml ./
 # Create base data directories without failing if host data subfolders are absent
 COPY entrypoint.sh /app/entrypoint.sh
 RUN chmod +x /app/entrypoint.sh && \
-    mkdir -p data/catalog/collections data/catalog/toposheets data/aois data/downloads data/processed data/credentials data/custom
+    mkdir -p artifacts/ops data/catalog/collections data/catalog/toposheets data/aois data/downloads data/processed data/credentials data/custom
 
 # Copy compiled frontend from frontend-builder stage
 COPY --from=frontend-builder /app/frontend/dist ./frontend/dist

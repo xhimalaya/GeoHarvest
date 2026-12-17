@@ -59,6 +59,8 @@ class ThematicMap(Base):
     id = Column(String, primary_key=True)
     share_id = Column(String, unique=True, nullable=False)
     revision = Column(Integer, nullable=False, default=1)
+    __mapper_args__ = {"version_id_col": revision, "version_id_generator": False}
+    display = Column(JSON, nullable=True)
     assessment = Column(JSON)
     previous_job_id = Column(String)
     selection_history = Column(JSON, nullable=True)
@@ -72,6 +74,17 @@ class ThematicMap(Base):
     legends = Column(JSON, nullable=False, default=dict)
     job_id = Column(String, ForeignKey("jobs.id", ondelete="SET NULL"))
     message = relationship("AIMessage", backref=backref("thematic_map", uselist=False))
+
+
+class ThematicPublication(Base):
+    __tablename__ = "thematic_publications"
+
+    id = Column(String, primary_key=True)
+    map_id = Column(String, ForeignKey("thematic_maps.id", ondelete="CASCADE"), nullable=False, index=True)
+    job_id = Column(String, ForeignKey("jobs.id"), nullable=False)
+    revision = Column(Integer, nullable=False)
+    layers = Column(JSON, nullable=False)
+    selection = Column(JSON, nullable=False)
 
 
 class IntelligenceWmsSession(Base):
@@ -119,6 +132,9 @@ class ChatMessageInput(BaseModel):
 
 
 class ChatRequest(BaseModel):
+    active_period: tuple[datetime.date, datetime.date] | None = None
+    active_layer: Optional[str] = Field(None, max_length=160)
+    timezone: Optional[str] = Field(None, max_length=80)
     active_aoi: Optional[dict] = None
     active_map_id: Optional[str] = None
     expected_revision: Optional[int] = None

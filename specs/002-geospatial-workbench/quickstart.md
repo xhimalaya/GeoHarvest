@@ -34,3 +34,30 @@ Use an isolated deployment with editor and public origins or equivalent enforced
 8. **Forecast eligibility.** Exercise both forecast questions with a missing issue-time predictor and a missing approved model. Confirm a named gap and zero numeric forecast publications. A test eligibility card can check route handling with clearly marked fixtures. For a scientific claim require each hazard's own locked evaluation report, ground measurements, baseline comparison and calibration for the requested lead and domain. [Forecast protocol](research.md)
 
 Capture results per milestone as verified, failed or awaiting data. Runtime evidence and deployment measurements belong to the implementation record. The planned routes, fixture expectations and live-data gates above are specifications for that future validation.
+
+## M1 implementation and measured results · 13 December 2026
+
+Ran the six baseline checks on an isolated SQLite database. The working checkout was on main, with local changes. The implementation verification used checkout e695e9d plus the working tree. GeoServer was disabled. Run the affected backend suites with a fresh database and temporary data roots.
+
+```bash
+run_dir=$(mktemp -d)
+export DATABASE_URL="sqlite:///$run_dir/checks.db" GEOHARVEST_DATA_DIR="$run_dir/data"
+export GEOHARVEST_AOIS_DIR="$run_dir/aois" GEOHARVEST_CATALOG_DIR="$run_dir/catalog"
+export GEOHARVEST_GEOSERVER_ENABLED=false
+.venv/bin/python -m pytest -q tests/test_workbench*.py tests/test_thematic_ndsi.py tests/test_raster_workflows.py tests/test_processing_workspace.py tests/test_earthengine_emulator.py tests/test_third_pole_objective_01.py
+(cd frontend && npx --no-install vue-tsc --noEmit && npm run build)
+```
+
+**Real data.** In Ask, start a new conversation and enter “Create an NDSI map for this AOI.” Upload a GeoJSON rectangle bounded by 77.500–77.510° E and 34.100–34.110° N. Copy the share URL and open it in a fresh browser profile. Enter `2024-05-28` in chat. Repeat in a new conversation with “Summarize elevation for this basin” and Calculate DSM. These paths were exercised with headless Chrome against the built frontend and an isolated FastAPI service. Both jobs appeared in the Atlas raster workspace. In each run the original viewer URL went from draft to numeric output and retained the result on refresh. Separate HTTP clients checked tiles, point samples, downloads and editor-only job access.
+
+| Verified result | NDSI | Surface height |
+| --- | --- | --- |
+| Source | S2B_T43SGT_20240528T053112_L2A, B03/B11/SCL | Copernicus_DSM_COG_10_N34_00_E077_00_DEM |
+| Support | 2,561 of 2,561 AOI cell centres on a 20 m UTM 43N grid | 1,332 valid native-grid cells, EGM2008 |
+| Sample at 77.505° E, 34.105° N | −0.30734816 | 3,370.75 m |
+| Basin summary | Mean −0.26288921, range −0.35137820 to −0.10919282 | Mean 3,380.14229 m, range 3,310.41284 to 3,542.34229 m |
+| Export SHA-256 | `a38ea646a5cc221f0ab79339302600c5c07263cc8319e1abd9aee8835e938ad7` | `9ceb73a61cec83b311e4f1513275fcc82e3e94bbcab9cc562f207dec58751e16` |
+
+**Offline checks.** The NDSI fixture returned 0.5 for the clear pixel and NoData for the cloud and zero-denominator pixels. The monthly median was 0.2. One band window was already available before submission and retained its modification time. Editing a legend preserved the job ID and exported bytes. After a forced interruption on day two, a second attempt skipped the first verified day and preserved its checksum. Concurrent DSM submissions bound to one job. The DSM fixture gave count 3, mean 150 m and an unchanged masked fourth cell through the public API. The thermal reducer decoded DN 40000 to 285.7208 K, gave +4 K with two qualified reference years and masked the under-supported cell. A separate chat test checked that missing Leh reference data produces a gap response.
+
+The pilot uses a single trusted workspace and one DSM tile. The live Leh LST gate remains open. Its fixture tests the reducer and quality rules. An externally hosted gateway, a production PostGIS upgrade and multi-user ownership were outside this local verification.

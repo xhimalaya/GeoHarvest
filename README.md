@@ -238,3 +238,52 @@ GeoHarvest includes a Survey of India (SOI) Topo Sheets discovery interface at `
 
 **Acquisition Policy:**  
 Survey of India requires government declarations, CAPTCHA, and portal authentication for downloading high-resolution maps. GeoHarvest computes authoritative sheet footprints and numbers according to the official national grid, then provides pre-filled links to official SOI portals for assisted acquisition.
+
+---
+
+## GeoHarvest AI — Multi-Modal Seasonal Anomaly Forecasting Across the Earth's Third Pole
+
+Side-by-side with the GeoHarvest v0.2.0 geospatial platform, this repository hosts **GeoHarvest AI** (`src/geoharvest_ai/`), a headless, pod-ready scientific forecasting engine targeting monthly/seasonal anomalies across Ladakh sub-regions (`Leh`, `Nubra`, `Zanskar`, `Changthang`) and elevation bands, designed to scale to pan-Third Pole basins.
+
+See [`AGENTS.md`](AGENTS.md) for hardware/anti-leakage invariants and [`docs/ARCHITECTURE_DECISIONS.md`](docs/ARCHITECTURE_DECISIONS.md) for the 3-level intelligence hierarchy, E01–E09 ablation benchmark matrix, and Two-Paper separation rule.
+
+### Workspace Layout (GeoHarvest AI)
+- `AGENTS.md` — Always-active engineering, hardware (64 GB RAM / RTX A1000 8 GB VRAM), and anti-leakage invariants.
+- `.agents/rules/` — Flat, glob-scoped Antigravity governance rules (`anti-leakage.md`, `hardware-vram.md`, `contracts-and-pods.md`).
+- `.agents/skills/phase-gate-verify/SKILL.md` — Reusable 5-step phase-gate audit skill.
+- `docs/ARCHITECTURE_DECISIONS.md` — Architecture Decision Records, 3-level hierarchy, E01–E09 matrix, and 6-phase roadmap.
+- `src/geoharvest_ai/` — Modular Python package (`contracts`, `data`, `neurons`, `knowledge`, `causal`, `experts`, `hindcast`, `meta`, `evaluation`, `atlas`).
+- `configs/`, `artifacts/`, `deploy/` — Declarative experiment configs, gitignored local experiment outputs, and Phase 6 deployment templates.
+- `tests/test_phase0_bootstrap.py` — Offline Phase 0 workspace, rule-frontmatter, importability, and dependency-hygiene checks.
+
+### Quickstart (GeoHarvest AI Development & Verification)
+
+Using **`uv`** (recommended — matches existing `uv.lock` & `.venv`):
+```bash
+# Install/sync the package in editable mode with Phase 0 dev tooling
+uv pip install --python .venv/bin/python --no-deps -e .
+uv pip install --python .venv/bin/python pytest ruff pyyaml mypy
+
+# Run Phase 0 lint and bootstrap tests offline
+.venv/bin/ruff check src tests/test_phase0_bootstrap.py
+.venv/bin/pytest -v --noconftest tests/test_phase0_bootstrap.py
+```
+
+Using standard **`venv` + `pip`**:
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/ruff check src tests/test_phase0_bootstrap.py
+.venv/bin/pytest -v --noconftest tests/test_phase0_bootstrap.py
+```
+
+### Phase 0–6 Build Status
+
+- [x] **Phase 0:** Workspace Foundation, Guardrails, and Verification Harness
+- [ ] **Phase 1:** Typed Contracts, Zarr v3/Xarray Data Cubes, Spatial Support Matching & Upstream Sensor QC
+- [ ] **Phase 2:** Parameter Neurons, NetworkX + YAML Physical Ontology & Rolling-Origin Tigramite PCMCI+
+- [ ] **Phase 3:** 5 Competing Scientific Pathways, Physics-Constrained GNN & `gpu_lease` VRAM Guardrail
+- [ ] **Phase 4:** Rolling-Origin OOF Hindcast Harness (`1981–2000` / `2001–2020` / `2021–2025`) & E01–E08 Ablations
+- [ ] **Phase 5:** Context-Aware FFORMA Meta-Weighting, Dynamic Graph Fusion, Ground-Obs Feedback Replay & Conformal Calibration (E09)
+- [ ] **Phase 6:** GeoHarvest Atlas Shell (FastAPI Microservices, PostGIS + PGVector, LangGraph + Ollama Qwen, Pods)
+

@@ -56,6 +56,7 @@ from backend.ai.services.project_context import build_project_context
 from backend.app.dependencies.database import SessionLocal
 from backend.app.dependencies.config import settings
 from shapely.geometry import mapping
+from backend.core.processing.workflows.publication import request_snapshot
 from backend.core.processing.workflows.registry import descriptor, ELEVATION
 from backend.core.processing.workflows.plan import _normalized_aoi
 from backend.intelligence.orchestrator import (
@@ -111,6 +112,7 @@ class PreparedChat:
     followup: bool = False
     expected_revision: int | None = None
     submit_workflow: bool = False
+    slot_context: dict | None = None
 
 
 class ChatService:
@@ -472,14 +474,30 @@ class ChatService:
             map_id = active.id if followup else (uuid.uuid4().hex if map_index_type else None)
             geometry = None
             map_start_date, map_end_date = extract_prompt_date_range(latest) if map_index_type else (None, None)
+            origins = {"dates": "explicit" if map_start_date else "missing", "geometry": "missing"}
+            slot_context = {"origins": origins, "timezone": req.timezone or "UTC", "acquisition_timezone": "UTC"}
             if map_id:
                 geometry = active.geometry if active else None
-                if not followup and req.active_aoi:
+                if geometry:
+                    origins["geometry"] = "prior_draft"
+                if req.active_aoi and (not followup or geometry is None):
                     geometry = mapping(_normalized_aoi(req.active_aoi).normalize())
-                elif geometry is None and req.active_aoi:
-                    geometry = mapping(_normalized_aoi(req.active_aoi).normalize())
+                    origins["geometry"] = "active_selection"
                 if active and not map_start_date and map_index_type != ELEVATION:
                     map_start_date, map_end_date = active.start_date, active.end_date
+                    if map_start_date:
+                        origins["dates"] = "prior_draft"
+                if not map_start_date and req.active_period and map_index_type != ELEVATION:
+                    start, end = req.active_period
+                    if start > end:
+                        raise ValueError("The active search interval ends before it starts.")
+                    map_start_date, map_end_date = start.isoformat(), end.isoformat()
+                    origins["dates"] = "active_selection"
+                if active and req.active_layer:
+                    from backend.app.api.thematic_maps import layer_key, result_manifest
+                    layers = result_manifest(db, active).get("outputs", [])
+                    if any(o["kind"] == "raster" and layer_key(o) == req.active_layer for o in layers):
+                        slot_context["selected_layer"] = req.active_layer
             use_intel = not map_id and not blocked_lst and requests_intelligence_wms(latest)
             submit_workflow = False
             if blocked_lst:
@@ -521,7 +539,7 @@ class ChatService:
                     map_start_date=map_start_date,
                     map_end_date=map_end_date,
                     use_intelligence_wms=use_intel, geometry=geometry, followup=followup,
-                expected_revision=req.expected_revision, submit_workflow=submit_workflow,
+                    expected_revision=req.expected_revision, submit_workflow=submit_workflow, slot_context=slot_context,
                     latest_prompt=latest,
                 )
 
@@ -596,7 +614,7 @@ class ChatService:
                 map_start_date=map_start_date,
                 map_end_date=map_end_date,
                 use_intelligence_wms=use_intel, geometry=geometry, followup=followup,
-                expected_revision=req.expected_revision, submit_workflow=submit_workflow,
+                expected_revision=req.expected_revision, submit_workflow=submit_workflow, slot_context=slot_context,
                 latest_prompt=new_user_content,
             )
 
@@ -638,16 +656,16 @@ class ChatService:
         default_legends = {"default": descriptor(idx)["default_legend"]} if map_id else {}
         if map_id and not conversation_id:
             with self._session_factory() as db:
-                db.add(
-                    ThematicMap(
-                        id=map_id,
-                        share_id=uuid.uuid4().hex,
-                        index_type=idx, geometry=geometry,
-                        start_date=map_start_date,
-                        end_date=map_end_date,
-                        legends=default_legends,
-                    )
+                item = ThematicMap(
+                    id=map_id,
+                    share_id=uuid.uuid4().hex,
+                    index_type=idx, geometry=geometry,
+                    start_date=map_start_date,
+                    end_date=map_end_date,
+                    legends=default_legends,
                 )
+                item.selection_history = [request_snapshot(item, 1, geometry)]
+                db.add(item)
                 db.commit()
         if not conversation_id or not content:
             return None
@@ -668,17 +686,17 @@ class ChatService:
             conv.updated_at = now
             db.add(msg)
             if map_id:
-                db.add(
-                    ThematicMap(
-                        id=map_id,
-                        share_id=uuid.uuid4().hex,
-                        index_type=idx, geometry=geometry,
-                        start_date=map_start_date,
-                        end_date=map_end_date,
-                        legends=default_legends,
-                        message=msg,
-                    )
+                item = ThematicMap(
+                    id=map_id,
+                    share_id=uuid.uuid4().hex,
+                    index_type=idx, geometry=geometry,
+                    start_date=map_start_date,
+                    end_date=map_end_date,
+                    legends=default_legends,
+                    message=msg,
                 )
+                item.selection_history = [request_snapshot(item, 1, geometry)]
+                db.add(item)
             db.commit()
             db.refresh(msg)
             return msg.id
@@ -704,28 +722,34 @@ class ChatService:
             from backend.app.api import thematic_maps
             with self._session_factory() as db:
                 item = db.get(ThematicMap, prepared.map_id)
-                if prepared.followup:
-                    changed = {}
-                    if not item.geometry and prepared.geometry:
-                        changed["geometry"] = prepared.geometry
-                    if prepared.map_start_date and (prepared.map_start_date, prepared.map_end_date) != (item.start_date, item.end_date):
-                        changed.update(start_date=prepared.map_start_date, end_date=prepared.map_end_date)
-                    if changed:
+                try:
+                    if prepared.followup:
                         if prepared.expected_revision is not None and item.revision != prepared.expected_revision:
                             raise HTTPException(409, "The draft changed. Refresh Atlas.")
-                        if item.job_id:
-                            thematic_maps.reset_selection(item.id, db)
-                        thematic_maps.set_selection(item.id, thematic_maps.Selection(**changed), db)
-                if prepared.submit_workflow:
-                    try:
+                        changed = {}
+                        if not item.geometry and prepared.geometry:
+                            changed["geometry"] = prepared.geometry
+                        if prepared.map_start_date and (prepared.map_start_date, prepared.map_end_date) != (item.start_date, item.end_date):
+                            changed.update(start_date=prepared.map_start_date, end_date=prepared.map_end_date)
+                        if changed:
+                            patch = thematic_maps.Selection(expected_revision=item.revision, **changed)
+                            thematic_maps.set_selection(item.id, patch, db)
+                    if prepared.submit_workflow:
                         await thematic_maps.run(item.id, db)
-                    except HTTPException as exc:
-                        prepared.local_text = f"Atlas could not start this run. {exc.detail}"
-                        msg = db.get(AIMessage, msg_id) if msg_id else None
-                        if msg:
-                            msg.content = prepared.local_text
-                            db.commit()
-                metadata["workbench"] = {"request_id": item.id, "revision": item.revision,
+                except HTTPException as exc:
+                    db.rollback()
+                    prepared.local_text = f"Atlas could not start this run. {exc.detail}"
+                    msg = db.get(AIMessage, msg_id) if msg_id else None
+                    if msg:
+                        msg.content = prepared.local_text
+                        db.commit()
+                missing = []
+                if not item.geometry:
+                    missing.append("geometry")
+                if item.index_type != ELEVATION and not (item.start_date and item.end_date):
+                    missing.append("dates")
+                metadata["workbench"] = {**(prepared.slot_context or {}), "schema_version": 1, "intent": "analyze", "version": "1",
+                                         "unresolved": missing, "request_id": item.id, "revision": item.revision,
                                          "workflow": item.index_type, "job_id": item.job_id,
                                          "share_url": f"/maps/{item.share_id}"}
         return ChatResponseOut(conversation_id=prepared.conversation_id, provider="GeoHarvest", model=model,
@@ -820,6 +844,8 @@ class ChatService:
                 "model": reply.model,
             }
             yield _sse_frame("meta", meta)
+            if "workbench" in reply.metadata:
+                yield _sse_frame("action", reply.metadata["workbench"])
             yield _sse_frame("done", {**meta, **reply.metadata, "text": reply.text})
             return
         if prepared.local_text:

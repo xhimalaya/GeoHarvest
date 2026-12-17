@@ -7,9 +7,9 @@
           Read-only live view
         </span>
       </div>
-      <router-link to="/ask" class="px-2.5 py-1 rounded-[6px] gh-btn-secondary text-[12px] font-medium shrink-0">
+      <a href="/ask" class="px-2.5 py-1 rounded-[6px] gh-btn-secondary text-[12px] font-medium shrink-0">
         Open GeoHarvest AI
-      </router-link>
+      </a>
     </div>
     <main class="flex-1 min-h-0">
       <NdsiMap :map-id="shareId" :shared="true" />

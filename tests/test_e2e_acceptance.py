@@ -1,11 +1,11 @@
 import pytest
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 from backend.app.main import app
 from backend.app.models.models import JobStatus, DownloadStatus
 
 
 def test_full_acceptance_workflow():
-    client = TestClient(app)
+    client = editor_client(app)
 
     # 1. Health check
     health_res = client.get("/api/health")

@@ -60,6 +60,7 @@ services:
     ports:
       - "9009:9009"
     environment:
+      - PYTHONPATH=/app:/app/src
       - GEOHARVEST_HOST=0.0.0.0
       - GEOHARVEST_PORT=9009
       - GEOHARVEST_HOST_HOME_PATH=${HOME:-/home/himalaya}
@@ -103,9 +104,13 @@ services:
       - ./data/credentials:/app/data/credentials
       # AOI GEOJSON FILES: saved on your local computer
       - ./data/aois:/app/data/aois
-      # BACKEND & RESEARCH MODULES
+      # BACKEND, RESEARCH & GEOHARVEST AI MODULES
       - ./backend:/app/backend
       - ./research:/app/research
+      - ./src:/app/src
+      - ./configs:/app/configs
+      - ./artifacts:/app/artifacts
+      - ./frontend/dist:/app/frontend/dist:ro
       # GeoServer mirror for downloads directed to a custom folder
       - ./data/geoserver_files:/app/data/geoserver_files
       # HOST HOME MOUNT: allows the in-app Directory Picker & ~/.cdsapirc discovery

@@ -7,7 +7,6 @@ from pathlib import Path
 import re
 import secrets
 from tempfile import NamedTemporaryFile
-from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
@@ -18,6 +17,12 @@ from backend.app.dependencies.config import settings
 _PUBLIC_API = re.compile(
     r"/api/thematic-maps/shared/[a-zA-Z0-9_-]+"
     r"(?:/point|/tiles/[a-zA-Z0-9_-]+/\d+/\d+/\d+\.png|/export/[a-zA-Z0-9_-]+\.tif)?"
+)
+
+
+_PUBLIC_WORKBENCH = re.compile(
+    r"/api/workbench/shared/[a-zA-Z0-9_-]+"
+    r"(?:/tables/[a-zA-Z0-9_-]+|/layers/[a-zA-Z0-9_-]+/(?:point|export\.tif|tiles/\d+/\d+/\d+\.png))?"
 )
 
 
@@ -51,7 +56,7 @@ class WorkspaceAccess:
             return await self.app(scope, receive, send)
         path = scope["path"]
         if scope.get("method") in ("GET", "HEAD") and (
-            path == "/api/health" or _PUBLIC_API.fullmatch(path)
+            path == "/api/health" or _PUBLIC_API.fullmatch(path) or _PUBLIC_WORKBENCH.fullmatch(path)
             or re.fullmatch(r"/maps/[a-zA-Z0-9_-]+/?", path)
             or re.fullmatch(r"/assets/[\w.-]+", path)
         ):
@@ -68,7 +73,8 @@ class WorkspaceAccess:
             authorized = False
         # A browser must not use cached workspace credentials from another origin.
         origin = headers.get("origin")
-        same_origin = not origin or urlsplit(origin).netloc == headers.get("host")
+        scheme = {"ws": "http", "wss": "https"}.get(scope["scheme"], scope["scheme"])
+        same_origin = not origin or origin == f"{scheme}://{headers.get('host')}"
         if authorized and same_origin:
             return await self.app(scope, receive, send)
         if scope["type"] == "websocket":

@@ -507,3 +507,140 @@ export interface GeoServerLayersResponse {
   count: number
   layers: GeoServerLayerItem[]
 }
+
+export type ObservatoryProvider =
+  | 'google_earth_engine'
+  | 'copernicus_cds'
+  | 'stac_api'
+  | 'noaa_cpc'
+  | 'local_aws'
+  | 'local_zarr'
+  | 'custom'
+
+export interface ObservatoryDownloadVersion {
+  job_id: string
+  source_id: string
+  source_name: string
+  dataset_version: string
+  provider: string
+  asset_id: string
+  date_start?: string | null
+  date_end?: string | null
+  status: 'queued' | 'downloading' | 'downloaded' | 'failed' | 'paused' | 'cancelled'
+  native_status: string
+  progress: number
+  destination?: string | null
+  created_at: string
+  completed_at?: string | null
+  error?: string | null
+}
+
+export interface ObservatoryDataSource {
+  source_id: string
+  name: string
+  provider: ObservatoryProvider
+  asset_id: string
+  variables: string[]
+  band_mapping: Record<string, string>
+  spatial_resolution: string
+  temporal_cadence: string
+  archive_start_date: string
+  archive_end_date?: string | null
+  latency_days: number
+  aoi_default: string
+  enabled: boolean
+  requires_spatial_aggregation: boolean
+  extra_params: Record<string, any>
+  archived: boolean
+  created_at: string
+  updated_at: string
+  local_start_date?: string | null
+  local_end_date?: string | null
+  missing_fraction?: number | null
+  latest_qc_score?: number | null
+  freshness_status: 'fresh' | 'stale' | 'missing' | 'downloading'
+  ontology_mapped_variables: string[]
+  auxiliary_variables: string[]
+  active_download_jobs: ObservatoryDownloadVersion[]
+  downloaded_versions: ObservatoryDownloadVersion[]
+}
+
+export interface ObservatoryRetrainSchedule {
+  schedule_id: string
+  name: string
+  enabled: boolean
+  interval_type: 'interval_days' | 'monthly_day' | 'cron'
+  interval_value: string
+  target_variables: string[]
+  lead_months: number[]
+  sync_sources_before_retrain: boolean
+  auto_promote_on_improvement: boolean
+  max_rmse_regression_pct: number
+  next_run_at?: string | null
+  last_run_at?: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface ObservatoryRetrainRun {
+  run_id: string
+  schedule_id?: string | null
+  trigger: 'scheduled' | 'manual'
+  status: 'queued' | 'downloading_data' | 'training' | 'evaluating' | 'promoted' | 'rejected' | 'failed'
+  data_cutoff_date: string
+  dataset_versions_used: Record<string, string>
+  champion_metrics: Record<string, number>
+  candidate_metrics: Record<string, number>
+  promotion_decision?: string | null
+  started_at: string
+  finished_at?: string | null
+  error_message?: string | null
+}
+
+export interface ObservatoryPrediction {
+  prediction_id: string
+  query_id?: string | null
+  model_version: string
+  issuance_date: string
+  target_date: string
+  lead_months: number
+  unit_id: string
+  subregion: string
+  target_variable: string
+  combined_pred: number
+  lower_bound: number
+  upper_bound: number
+  expert_weights: Record<string, number>
+  expert_predictions: Record<string, number>
+  realized_value?: number | null
+  abs_error?: number | null
+  covered_by_interval?: boolean | null
+  verification_status: 'pending' | 'verified'
+}
+
+export interface ObservatoryAccuracySummary {
+  total_predictions: number
+  verified_count: number
+  pending_count: number
+  rmse?: number | null
+  mae?: number | null
+  empirical_coverage?: number | null
+  per_expert_mae: Record<string, number>
+  per_expert_mean_weight: Record<string, number>
+  records: ObservatoryPrediction[]
+}
+
+export interface ObservatoryQueryAudit {
+  query_id: string
+  asked_at: string
+  question_text: string
+  parsed_intent: Record<string, any>
+  data_sources_used: Array<Record<string, any>>
+  model_version: string
+  activated_experts: string[]
+  expert_weights: Record<string, number>
+  summary_answer: string
+  latency_ms: number
+  prediction_ids: string[]
+  verification_summary: Record<string, any>
+}

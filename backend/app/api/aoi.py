@@ -63,7 +63,7 @@ def _parse_kml_to_geojson(kml_text: str) -> Dict[str, Any]:
 
 
 @router.post("/upload", response_model=AOIValidateResponse)
-async def upload_aoi(file: UploadFile = File(...), sidecars: List[UploadFile] = File(default=[])):
+async def upload_aoi(file: UploadFile = File(...), sidecars: List[UploadFile] = File(default=[]), strict_polygon: bool = False):
     try:
         filename = (file.filename or "").lower()
         if any((part.filename or "").lower().endswith((".shp", ".zip")) for part in (file, *sidecars)):
@@ -75,8 +75,8 @@ async def upload_aoi(file: UploadFile = File(...), sidecars: List[UploadFile] = 
                 if remaining < 0:
                     raise HTTPException(413, "The shapefile exceeds 32 MB.")
                 parts[part.filename or ""] = content
-            geometry = await run_in_threadpool(read_shapefile, parts, filename.endswith(".zip"))
-            result = AOIEngine.validate_and_analyze(geojson_data=geometry)
+            geometry = await run_in_threadpool(read_shapefile, parts, filename.endswith(".zip"), strict_polygon)
+            result = AOIEngine.validate_and_analyze(geojson_data=geometry, strict_polygon=strict_polygon)
             if not result["valid"]:
                 raise HTTPException(400, result["error"])
             return AOIValidateResponse(**result)
@@ -93,7 +93,7 @@ async def upload_aoi(file: UploadFile = File(...), sidecars: List[UploadFile] = 
         else:
             geojson_data = json.loads(text_content)
 
-        result = AOIEngine.validate_and_analyze(geojson_data=geojson_data)
+        result = AOIEngine.validate_and_analyze(geojson_data=geojson_data, strict_polygon=strict_polygon)
         if not result["valid"]:
             raise HTTPException(status_code=400, detail=result["error"])
         return AOIValidateResponse(**result)

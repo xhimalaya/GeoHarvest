@@ -90,10 +90,28 @@
 
           <div
             v-if="job.job_metadata?.task_name"
-            class="text-[12px] gh-text-secondary truncate mb-1.5"
+            class="text-[12px] gh-text-secondary truncate mb-1"
             :title="job.job_metadata.task_name"
           >
             {{ job.job_metadata.task_name }}
+          </div>
+
+          <div
+            v-if="job.job_metadata?.observatory"
+            class="flex items-center flex-wrap gap-1 mb-1.5 text-[10px] font-mono"
+          >
+            <span class="px-1.5 py-0.5 rounded-[4px] border gh-border gh-surface-secondary gh-accent font-semibold">
+              {{ formatProviderBadge(job.job_metadata.observatory.provider) }}
+            </span>
+            <span class="px-1.5 py-0.5 rounded-[4px] border gh-border gh-surface-elevated gh-text-primary">
+              {{ job.job_metadata.observatory.dataset_version }}
+            </span>
+            <span
+              v-if="job.job_metadata.observatory.date_start || job.job_metadata.observatory.date_end"
+              class="gh-text-muted truncate"
+            >
+              {{ job.job_metadata.observatory.date_start || '…' }} &rarr; {{ job.job_metadata.observatory.date_end || 'now' }}
+            </span>
           </div>
 
           <!-- Slim Progress Track -->
@@ -139,6 +157,20 @@
               >
                 {{ jobStore.currentJob.status }}
               </span>
+              <template v-if="jobStore.currentJob.job_metadata?.observatory">
+                <span class="text-[11px] px-2 py-0.5 rounded-[6px] border gh-border gh-selected-bg gh-accent font-mono font-semibold">
+                  AI Observatory &middot; {{ formatProviderBadge(jobStore.currentJob.job_metadata.observatory.provider) }}
+                </span>
+                <span class="text-[11px] px-2 py-0.5 rounded-[6px] border gh-border gh-surface-secondary gh-text-primary font-mono">
+                  {{ jobStore.currentJob.job_metadata.observatory.dataset_version }}
+                </span>
+                <span
+                  v-if="jobStore.currentJob.job_metadata.observatory.date_start || jobStore.currentJob.job_metadata.observatory.date_end"
+                  class="text-[11px] px-2 py-0.5 rounded-[6px] border gh-border gh-surface-secondary gh-text-secondary font-mono"
+                >
+                  {{ jobStore.currentJob.job_metadata.observatory.date_start || '…' }} &rarr; {{ jobStore.currentJob.job_metadata.observatory.date_end || 'present' }}
+                </span>
+              </template>
             </div>
 
             <div class="text-[12.5px] gh-text-secondary mt-1.5 flex items-center gap-x-3 gap-y-1 flex-wrap font-mono">
@@ -790,7 +822,7 @@ onMounted(async () => {
   jobStore.initWebSocket()
   await refreshQueueAndStorage()
 
-  const activeId = route.query.active as string
+  const activeId = (route.query.active || route.query.job) as string
   if (activeId) {
     await jobStore.selectJob(activeId)
     if (!jobStore.currentJob || jobStore.currentJob.id !== activeId) {
@@ -1009,6 +1041,25 @@ const elapsedTimeFormatted = computed(() => {
   const remM = m % 60
   return `${h}h ${remM}m ${s < 10 ? '0' : ''}${s}s`
 })
+
+function formatProviderBadge(provider?: string): string {
+  switch (provider) {
+    case 'google_earth_engine':
+      return 'GEE'
+    case 'copernicus_cds':
+      return 'CDS'
+    case 'noaa_cpc':
+      return 'NOAA CPC'
+    case 'stac_api':
+      return 'STAC'
+    case 'local_aws':
+      return 'Local AWS'
+    case 'local_zarr':
+      return 'Local Zarr'
+    default:
+      return (provider || 'Custom').toUpperCase()
+  }
+}
 
 function getFileName(pathStr: string) {
   if (!pathStr) return ''

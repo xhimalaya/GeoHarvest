@@ -20,6 +20,7 @@ from rasterio.vrt import WarpedVRT
 from rasterio.warp import transform
 from rasterio.windows import Window, transform as window_transform
 
+from backend.core.processing.workflows.results import validate_manifest
 from backend.core.processing.workflows.plan import file_version, identity, open_source
 
 
@@ -197,7 +198,7 @@ def _read_publication(destination, plan):
     for output in manifest["outputs"]:
         if output["kind"] == "raster":
             _validate_cog(destination / output["filename"], plan["grid"], output["bands"])
-    return manifest
+    return validate_manifest(destination, manifest, plan.get("recipe", "raster_workflow@1"))
 
 
 def execute_workflow(plan, root, operators):
@@ -249,6 +250,7 @@ def execute_workflow(plan, root, operators):
                                 for file in source["files"]]
                         for alias, source in plan["sources"].items()},
         }
+        validate_manifest(publish, manifest, plan.get("recipe", "raster_workflow@1"))
         (publish / "manifest.json").write_text(json.dumps(manifest, allow_nan=False), encoding="utf-8")
         try:
             publish.rename(destination)

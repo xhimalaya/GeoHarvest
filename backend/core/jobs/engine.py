@@ -17,6 +17,7 @@ from backend.app.models.models import (
     Dataset,
     Asset,
     AssetLineage,
+    ProcessingTask,
     JobStatus,
     DownloadStatus,
 )
@@ -486,6 +487,12 @@ class JobEngine:
             if job.type == workflow_jobs.WORKFLOW_JOB:
                 db.close()
                 await workflow_jobs.run(job_id, self._broadcast)
+                return
+
+            if job.type == "observatory_sync":
+                db.close()
+                from backend.app.services.observatory_bridge import observatory_bridge
+                await observatory_bridge.run_download_job(job_id, self._broadcast)
                 return
 
             job.status = JobStatus.RUNNING
@@ -1551,6 +1558,9 @@ class JobEngine:
     def enqueue_workflow(self, job_id: str) -> None:
         self._enqueue_job_execution(job_id)
 
+    def enqueue_observatory_sync(self, job_id: str) -> None:
+        self._enqueue_job_execution(job_id)
+
     def _retry_workflow(self, job: Job, db: Session) -> bool:
         task = self._active_tasks.get(job.id)
         if task and not task.done():
@@ -1559,6 +1569,9 @@ class JobEngine:
         job.progress = 0.0
         job.error = None
         job.completed_at = None
+        processing = db.get(ProcessingTask, job.id)
+        if processing:
+            processing.status, processing.error, processing.completed_at = "queued", None, None
         db.commit()
         self._enqueue_job_execution(job.id)
         self._broadcast({"type": "job_status", "job_id": job.id, "status": "QUEUED"})
@@ -1765,6 +1778,9 @@ class JobEngine:
         if job and job.type == workflow_jobs.WORKFLOW_JOB:
             if job.status not in (JobStatus.QUEUED, JobStatus.RUNNING):
                 return False
+            processing = db.get(ProcessingTask, job_id)
+            if processing:
+                processing.status = "cancelled"
         if job:
             job.status = JobStatus.CANCELLED
             downloads = db.query(Download).filter(Download.job_id == job_id).all()

@@ -62,6 +62,11 @@ const router = createRouter({
       component: AskView,
     },
     {
+      path: '/observatory',
+      name: 'observatory',
+      component: () => import('../views/ObservatoryView.vue'),
+    },
+    {
       path: '/atlas/rasters',
       name: 'atlas-rasters',
       component: () => import('../views/RasterWorkflowsView.vue'),

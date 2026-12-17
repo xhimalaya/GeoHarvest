@@ -2,7 +2,7 @@ import os
 import shutil
 from pathlib import Path
 import pytest
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 from backend.app.main import app
 from backend.app.dependencies.config import settings
 from backend.app.dependencies.database import SessionLocal
@@ -12,7 +12,7 @@ from backend.core.jobs.engine import job_engine
 
 
 def test_storage_destination_endpoints():
-    client = TestClient(app)
+    client = editor_client(app)
 
     # 1. Get destination info
     res = client.get("/api/storage/destination")
@@ -105,7 +105,7 @@ def test_hierarchical_directory_structure():
 
 
 def test_file_explorer_and_security():
-    client = TestClient(app)
+    client = editor_client(app)
 
     # 1. Path traversal security check
     res_traversal = client.get("/api/storage/files?path=../../etc")
@@ -156,7 +156,7 @@ def test_file_explorer_and_security():
 
 
 def test_directory_picker_endpoints():
-    client = TestClient(app)
+    client = editor_client(app)
 
     # 1. Browse default directories
     res = client.get("/api/storage/directories")

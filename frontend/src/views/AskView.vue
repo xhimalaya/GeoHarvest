@@ -1116,7 +1116,7 @@ const isDesktopViewport = ref(typeof window !== 'undefined' ? window.innerWidth 
 const sidebarOpen = ref(true)
 const harvest = useHarvestStore()
 const mapPanel = ref<InstanceType<typeof NdsiMap> | null>(null)
-const mapProgress = ref<{ id?: string; revision: number; status: string; detail: string } | null>(null)
+const mapProgress = ref<{ id?: string; layer?: string; revision: number; status: string; detail: string } | null>(null)
 const activeMapId = ref<string | null>(null)
 const activeIntelSessionId = ref<string | null>(null)
 const isLaunchingQuickMap = ref(false)
@@ -1747,6 +1747,9 @@ async function sendMessage() {
         conversation_id: activeConversationId.value || undefined,
         prompt,
         active_aoi: harvest.currentAoiGeometry || undefined,
+        active_period: harvest.hasSearched && harvest.startDate && harvest.endDate ? [harvest.startDate, harvest.endDate] : undefined,
+        active_layer: mapProgress.value?.id === activeMapId.value ? mapProgress.value?.layer : undefined,
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         active_map_id: activeMapId.value || undefined,
         expected_revision: mapProgress.value?.id === activeMapId.value ? mapProgress.value?.revision : undefined,
         provider: selectedProvider.value,

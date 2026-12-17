@@ -2,7 +2,6 @@
 from collections import defaultdict
 from datetime import date
 import math
-import hashlib
 import json
 import tempfile
 from contextlib import ExitStack
@@ -16,6 +15,7 @@ import numpy as np
 import rasterio
 from rasterio.features import geometry_mask
 from rasterio.enums import Resampling
+from backend.core.processing.workflows.results import checksum, validate_manifest
 from rasterio.warp import transform_geom, transform_bounds
 from rasterio.transform import from_bounds
 from rasterio.vrt import WarpedVRT
@@ -449,6 +449,9 @@ async def discover_scenes(plan: dict) -> tuple[dict[str, list[dict]], dict[str, 
     groups: dict[str, list[dict]] = defaultdict(list)
     labels: dict[str, str] = {}
     for feature in features:
+        strict = plan.get("recipe") == "ndsi@1"
+        if strict and feature.get("collection") != COLLECTION:
+            continue
         feature_assets = feature.get("assets") or {}
         if any(name not in feature_assets for name in required_bands):
             continue
@@ -459,6 +462,11 @@ async def discover_scenes(plan: dict) -> tuple[dict[str, list[dict]], dict[str, 
             if url.scheme != "https" or url.hostname != "e84-earth-search-sentinel-data.s3.us-west-2.amazonaws.com":
                 raise ValueError("The catalog returned an unsupported Sentinel-2 asset location.")
             metadata = (asset.get("raster:bands") or [{}])[0]
+            if strict and name != "scl" and (
+                metadata.get("scale") is None or not math.isfinite(metadata["scale"]) or metadata["scale"] <= 0
+                or not math.isfinite(metadata.get("offset", 0)) or metadata.get("nodata") is None
+            ):
+                raise ValueError(f"Unverified reflectance calibration for {feature['id']} {name}.")
             assets[name] = {"href": asset["href"], "nodata": metadata.get("nodata", 0),
                             "scale": metadata.get("scale", 1), "offset": metadata.get("offset", 0),
                             "checksum": asset.get("file:checksum"), "size": asset.get("file:size"),
@@ -475,7 +483,7 @@ async def discover_scenes(plan: dict) -> tuple[dict[str, list[dict]], dict[str, 
             labels[group_key] = group_key
 
         groups[group_key].append({
-            "id": feature["id"], "day": scene_day.isoformat(),
+            "id": feature["id"], "day": scene_day.isoformat(), "footprint": feature.get("geometry"),
             "tile": _scene_tile_key(feature),
             "cloud": float(feature["properties"].get("eo:cloud_cover", 100)),
             "assets": assets,
@@ -534,6 +542,8 @@ def _compute_index_into(spec: dict[str, Any], band_arrays: dict[str, np.ndarray]
     b0 = band_arrays[b0_name]
     b1 = band_arrays[b1_name]
     if spec["id"] == "ndsi":
+        b0 = np.where(b0 <= 1.5, b0, np.nan)
+        b1 = np.where(b1 <= 1.5, b1, np.nan)
         b0 = np.where((b0 >= -0.1) & (b0 < 0), 0, b0)
         b1 = np.where((b1 >= -0.1) & (b1 < 0), 0, b1)
     total = b0 + b1
@@ -652,13 +662,12 @@ def sample_point(raster_path: Path, lon: float, lat: float, index_type: str = "n
                 "lon": float(lon),
                 "lat": float(lat),
             }
-        rounded = round(val, 4)
         return {
             "valid": True,
-            "value": rounded,
+            "value": val,
             "index_type": idx,
             "code": spec["code"],
-            "interpretation": interpret_index_value(idx, rounded),
+            "interpretation": interpret_index_value(idx, val),
             "lon": float(lon),
             "lat": float(lat),
         }
@@ -678,14 +687,11 @@ def metric_grid(geometry):
             "transform": [20, 0, left, 0, -20, top], "resampling": "average green / nearest SCL"}
 
 
-def checksum(path):
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def render_period(directory, day, scenes, geometry, grid, idx, label, mode):
+def render_period(directory, day, scenes, geometry, grid, idx, label, mode, cache=None):
     from backend.core.processing.workflows.coverage import materialize
-    cache = directory.parent.parent / "workbench-inputs"
+    cache = cache or directory.parent.parent / "workbench-inputs"
     resolved = [materialize(cache, scene, grid) for scene in scenes]
     output = composite_period(directory, day, [scene for scene, _ in resolved], geometry, grid, idx, label, mode)
     if output:
@@ -749,35 +755,47 @@ async def execute(job_id, plan, root):
                 verified[layer["date"]] = layer
     manifest = {"key": plan["key"], "index_type": index_type, "composite_mode": mode,
                 "discovery_summary": summary, "grid": grid, "outputs": [], "collection": COLLECTION,
-                "total_dates": len(groups), "processed_dates": 0, "masked_periods": []}
+                "total_dates": len(groups), "processed_dates": len(verified), "masked_periods": []}
+    manifest["outputs"] = list(verified.values())
+    directory.mkdir(parents=True, exist_ok=True)
 
     def checkpoint(day):
         with SessionLocal() as db:
-            job = db.query(Job).filter_by(id=job_id).with_for_update().one()
-            task = db.get(ProcessingTask, job_id)
-            if job.status != JobStatus.RUNNING or task.attempt_count != attempt:
+            progress = 100 * manifest["processed_dates"] / len(groups)
+            active_attempts = db.query(ProcessingTask.id).filter_by(id=job_id, attempt_count=attempt)
+            updated = db.query(Job).filter(Job.id == job_id, Job.status == JobStatus.RUNNING,
+                                           Job.id.in_(active_attempts)).update({Job.progress: progress})
+            if not updated:
                 raise ValueError("Calculation stopped.")
-            job.progress = 100 * manifest["processed_dates"] / len(groups)
+            task = db.get(ProcessingTask, job_id)
+            task.progress = progress
             task.checkpoint = {"manifest": manifest, "processing_date": day}
             db.commit()
 
     for day, scenes in sorted(groups.items()):
+        if day in verified:
+            continue
         checkpoint(day)
-        output = verified.get(day)
-        if not output:
+        with tempfile.TemporaryDirectory(dir=directory) as stage:
             output = await GeoProcessExecutor.run_cpu_bound(
-                render_period, directory, day, scenes, plan["geometry"], grid, index_type, labels.get(day), mode)
+                render_period, Path(stage), day, scenes, plan["geometry"], grid, index_type, labels.get(day), mode,
+                directory.parent.parent / "workbench-inputs")
             if output:
-                output["sha256"] = checksum(directory / output["filename"])
-        if output:
-            manifest["outputs"].append(output)
-        else:
-            manifest["masked_periods"].append(day)
+                staged = Path(stage) / output["filename"]
+                digest = checksum(staged)
+                output["filename"] = f"{output['id']}-{digest}.tif"
+                output["sha256"] = digest
+                staged.replace(directory / output["filename"])
+                manifest["outputs"].append(output)
+            else:
+                manifest["masked_periods"].append(day)
         manifest["processed_dates"] += 1
         checkpoint(None)
     if not manifest["outputs"]:
         raise ValueError("All pixels inside this AOI were masked. Select another period or AOI.")
     directory.mkdir(exist_ok=True, parents=True)
+    manifest["outputs"].sort(key=lambda o: o["date"])
+    validate_manifest(directory, manifest, plan.get("recipe", index_type))
     with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as tmp:
         json.dump(manifest, tmp, allow_nan=False)
     Path(tmp.name).replace(directory / "manifest.json")

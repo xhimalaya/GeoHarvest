@@ -64,7 +64,7 @@ def wait_for_db(max_retries: int = 15, retry_interval: float = 2.0):
 def ensure_thematic_map_schema(target_engine):
     """Idempotently add multi-index and cloud-budget columns to existing thematic_maps tables."""
     with target_engine.begin() as conn:
-        extra = {"revision": "INTEGER NOT NULL DEFAULT 1", "assessment": "JSON", "previous_job_id": "VARCHAR", "selection_history": "JSON"}
+        extra = {"display": "JSON", "revision": "INTEGER NOT NULL DEFAULT 1", "assessment": "JSON", "previous_job_id": "VARCHAR", "selection_history": "JSON"}
         from sqlalchemy import inspect
         existing = {c["name"] for c in inspect(conn).get_columns("thematic_maps")}
         for column, kind in extra.items():

@@ -6,14 +6,14 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from sqlalchemy.orm.exc import StaleDataError
 
 from backend.app.dependencies.config import settings
 from backend.app.dependencies.database import init_db
 from backend.core.recovery.manager import crash_recovery_manager
 from backend.core.processing.executor import GeoProcessExecutor
 
-from backend.app.dependencies.workspace_access import WorkspaceAccess, editor_password, password_file
 from backend.app.api.health import router as health_router
 from backend.app.api.aoi import router as aoi_router
 from backend.app.api.providers import router as providers_router
@@ -32,10 +32,16 @@ from backend.app.api.credentials import router as credentials_router
 from backend.app.api.weather import router as weather_router
 from backend.app.api.toposheets import router as toposheets_router
 from backend.app.api.earthengine import router as earthengine_router
+from backend.app.api.workbench import router as workbench_router
 from backend.app.api.thematic_maps import router as thematic_maps_router
 from backend.app.api.wms import router as wms_router
 from backend.app.api.wms_intelligence import router as wms_intelligence_router
 from backend.app.api.geoserver import router as geoserver_router
+from backend.app.api.observatory import (
+    get_observatory_scheduler,
+    get_observatory_store,
+    router as observatory_router,
+)
 from backend.core.geoserver import sync_known_downloads
 from backend.ai.api.chat import router as ai_router
 from research.third_pole.api import router as third_pole_router
@@ -48,9 +54,6 @@ logger = logging.getLogger("geoharvest")
 async def lifespan(app: FastAPI):
     # 1. Initialize database schema
     logger.info("Initializing GeoHarvest database schema...")
-    editor_password()
-    if not settings.editor_password:
-        logger.info("Editor login: workspace. Local password file: %s", password_file())
     init_db()
 
     # 2. Check and recover previous interrupted jobs
@@ -66,7 +69,14 @@ async def lifespan(app: FastAPI):
         logger.info("GeoServer integration enabled; syncing completed downloads in the background.")
         geoserver_sync_task = asyncio.create_task(sync_known_downloads())
 
+    observatory_scheduler = None
+    if os.getenv("GEOHARVEST_ENVIRONMENT") != "test":
+        observatory_scheduler = get_observatory_scheduler(get_observatory_store())
+        observatory_scheduler.start_background_loop(poll_interval_seconds=300)
+
     yield
+    if observatory_scheduler is not None:
+        await observatory_scheduler.stop_background_loop()
     if geoserver_sync_task and not geoserver_sync_task.done():
         geoserver_sync_task.cancel()
     logger.info("Shutting down GeoHarvest backend.")
@@ -89,7 +99,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-app.add_middleware(WorkspaceAccess)
+@app.exception_handler(StaleDataError)
+async def stale_edit(request, exc):
+    return JSONResponse({"detail": "The draft changed. Reload Atlas and retry."}, status_code=409)
+
 
 # Register API routers
 app.include_router(health_router)
@@ -104,6 +117,7 @@ app.include_router(jobs_router)
 app.include_router(processing_router)
 app.include_router(raster_workflows_router)
 app.include_router(thematic_maps_router)
+app.include_router(workbench_router)
 app.include_router(catalog_router)
 app.include_router(system_router)
 app.include_router(ws_router)
@@ -114,6 +128,7 @@ app.include_router(earthengine_router)
 app.include_router(wms_intelligence_router)
 app.include_router(wms_router)
 app.include_router(geoserver_router)
+app.include_router(observatory_router)
 app.include_router(ai_router)
 app.include_router(third_pole_router)
 

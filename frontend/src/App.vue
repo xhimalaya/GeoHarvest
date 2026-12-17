@@ -85,6 +85,13 @@
           >
             <span>ATLAS</span>
           </router-link>
+
+          <router-link
+            to="/observatory"
+            :class="['gh-ambient-nav-item', $route.name === 'observatory' ? 'gh-ambient-nav-item-active' : '']"
+          >
+            <span>AI Observatory</span>
+          </router-link>
         </nav>
       </div>
 
@@ -517,7 +524,12 @@ let pollTimer: any = null
 // Only show the contextual tool rail on pages that use the secondary rail;
 // Map & Harvest uses full-bleed Google Earth floating tools; Ask and Earth Engine have dedicated full-width layouts.
 const showToolRail = computed(() => {
-  return route.name !== 'harvest' && route.name !== 'ask' && route.name !== 'earthengine'
+  return (
+    route.name !== 'harvest' &&
+    route.name !== 'ask' &&
+    route.name !== 'earthengine' &&
+    route.name !== 'observatory'
+  )
 })
 
 function formatLatLon(lat: number, lon: number): string {

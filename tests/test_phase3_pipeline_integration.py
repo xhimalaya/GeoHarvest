@@ -6,7 +6,7 @@ from unittest.mock import patch
 import numpy as np
 import pytest
 import rasterio
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 from rasterio.transform import from_origin
 
 from backend.app.dependencies.database import SessionLocal
@@ -338,7 +338,7 @@ async def test_sentinel2_multires_multimonth_same_month_separation_and_mosaic_st
                 assert src.res[0] < 0.00015 and src.res[1] < 0.00015
 
         # Check mosaic options endpoint exposes the 3 stacked deliverables (not staging files)
-        client = TestClient(app)
+        client = editor_client(app)
         resp = client.get(f"/api/processing/jobs/{job.id}/mosaic-options")
         assert resp.status_code == 200
         body = resp.json()
@@ -568,7 +568,7 @@ async def test_api_jobs_forwards_configurable_stacking_options(tmp_path):
         from backend.core.jobs.engine import job_engine
 
         with patch.object(job_engine.download_engine, "download_file", side_effect=fake_download_file):
-            client = TestClient(app)
+            client = editor_client(app)
             resp = client.post(
                 "/api/jobs",
                 json={
@@ -622,7 +622,7 @@ async def test_restart_failed_scene_and_job_endpoints(tmp_path):
             return True
 
         with patch.object(job_engine.download_engine, "download_file", side_effect=fake_download_file):
-            client = TestClient(app)
+            client = editor_client(app)
             resp = client.post(
                 "/api/jobs",
                 json={
@@ -687,7 +687,7 @@ async def test_default_harvest_and_processing_output_epsg4326(tmp_path):
             _write_test_geotiff(Path(destination_path), width=24, height=24, res=10.0, crs="EPSG:32643", fill_values=250)
             return True
 
-        client = TestClient(app)
+        client = editor_client(app)
         with patch.object(job_engine.download_engine, "download_file", side_effect=fake_download_utm):
             resp = client.post(
                 "/api/jobs",

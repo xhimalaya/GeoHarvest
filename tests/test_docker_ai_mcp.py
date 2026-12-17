@@ -1,5 +1,5 @@
 import pytest
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 
 from backend.app.main import app
 from backend.ai.config import V1_PROVIDER_IDS, ai_config
@@ -10,7 +10,7 @@ from backend.mcp.server import mcp, geo_resolve_aoi, geo_list_algorithms
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    return editor_client(app)
 
 
 def test_qdrant_service_initialization():

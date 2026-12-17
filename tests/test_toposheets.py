@@ -1,10 +1,10 @@
 import json
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 
 from backend.app.main import app
 from backend.app.api import toposheets
 
-client = TestClient(app)
+client = editor_client(app)
 
 
 def test_toposheet_status_has_official_sources():

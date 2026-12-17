@@ -1,8 +1,8 @@
 import pytest
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 from backend.app.main import app
 
-client = TestClient(app)
+client = editor_client(app)
 
 
 def test_get_live_weather_endpoint():

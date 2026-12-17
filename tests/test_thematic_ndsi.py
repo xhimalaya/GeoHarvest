@@ -503,3 +503,134 @@ def test_thematic_map_create_switch_index_chat_dates_and_point_endpoint(client, 
     exp_res = client.get(f"/api/thematic-maps/shared/{quick_share}/export/2026-06-30.tif")
     assert exp_res.status_code == 200
     assert "ndwi_2026-06-30.tif" in exp_res.headers.get("content-disposition", "")
+
+
+def test_workbench_ndsi_numeric_publication(client, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    from time import sleep
+    from rasterio.warp import transform
+    from backend.app.main import app
+    from backend.app.dependencies.config import settings
+    from backend.core.processing.workflows.coverage import cached_window, materialize
+    from shapely.geometry import mapping
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path / "data")
+    geom = mapping(box(77.5, 34.1, 77.51, 34.11))
+    grid = spectral_wf.metric_grid(geom)
+    affine = rasterio.Affine(*grid["transform"])
+    row, col = grid["height"] // 2, grid["width"] // 2
+    assets = {}
+    for band, fill in [("green", 7000), ("swir16", 3000), ("scl", 5)]:
+        path = tmp_path / (band + ".tif")
+        values = np.full((grid["height"], grid["width"]), fill, dtype="uint16")
+        if band == "scl":
+            values[row, col + 1] = 9
+        else:
+            values[row, col + 2] = 1000
+        with rasterio.open(path, "w", driver="GTiff", width=grid["width"], height=grid["height"],
+                           count=1, crs=grid["crs"], transform=affine, dtype=values.dtype, nodata=0) as dst:
+            dst.write(values, 1)
+        assets[band] = {"href": str(path), "scale": 1 if band == "scl" else .0001,
+                        "offset": 0 if band == "scl" else -.1, "nodata": 0}
+    scene = {"id": "fixture-S2", "cloud": 0, "day": "2024-05-28", "assets": assets}
+    cache = settings.data_dir / "processed" / "workbench-inputs"
+    materialize(cache, {**scene, "assets": {"green": assets["green"]}}, grid)
+    green, _ = cached_window(cache, assets["green"], grid)
+    stamp = green.stat().st_mtime_ns
+
+    async def discover(_):
+        return {scene["day"]: [scene]}, {scene["day"]: scene["day"]}, "One fixture acquisition."
+    monkeypatch.setattr(spectral_wf, "discover_scenes", discover)
+    def chat(**payload):
+        body = editor.post("/api/ai/chat/stream", json={"provider": "ollama", **payload}).text
+        return json.loads(body.split("event: done\ndata: ")[-1])
+    with client as editor, TestClient(app) as reader:
+        first = chat(prompt="Create an NDSI map for this AOI", active_aoi=geom)
+        assert "dates" in first["text"] and not first["workbench"]["job_id"]
+        second = chat(prompt=scene["day"], active_map_id=first["map_id"], conversation_id=first["conversation_id"])
+        run = second["workbench"]
+        share = "/api/thematic-maps/shared/" + first["workbench"]["share_url"].split("/")[-1]
+        for _ in range(200):
+            state = reader.get(share).json()
+            if state["status"] == "COMPLETED":
+                break
+            assert state["status"] != "FAILED", editor.get("/api/jobs/" + run["job_id"]).json()
+            sleep(.025)
+        assert state["status"] == "COMPLETED" and state["coverage"]["local"] == 1
+        assert green.stat().st_mtime_ns == stamp
+        for offset, expected in enumerate((.5, None, None)):
+            x, y = affine * (col + offset + .5, row + .5)
+            lon, lat = transform(grid["crs"], "EPSG:4326", [x], [y])
+            sample = reader.get(share + "/point", params={"lon": lon[0], "lat": lat[0], "day": scene["day"]}).json()
+            assert sample["value"] == (pytest.approx(expected, abs=1e-6) if expected is not None else None)
+        export = share + "/export/" + scene["day"] + ".tif"
+        original = reader.get(export).content
+        style = {**state["legends"]["default"], "colors": ["#000000", "#ffffff"]}
+        edit = editor.put("/api/thematic-maps/edit/" + run["request_id"] + "/legend", json=style)
+        assert edit.status_code == 200 and edit.json()["job_id"] == run["job_id"]
+        assert reader.get(share).json()["legends"]["default"] == style
+        assert reader.get(export).content == original
+
+
+def test_ndsi_monthly_median_and_verified_restart(tmp_path, monkeypatch, db_session):
+    import asyncio
+    from shapely.geometry import mapping
+    from backend.core.processing.executor import GeoProcessExecutor
+
+    geometry = mapping(box(77.5, 34.1, 77.501, 34.101))
+    grid = spectral_wf.metric_grid(geometry)
+    values = {}
+    scenes = []
+    for n, index in enumerate((-.4, .2, .9), start=1):
+        day = f"2024-05-0{n}"
+        assets = {band: {"href": day + band} for band in ("green", "swir16", "scl")}
+        scenes.append({"id": day, "day": day, "cloud": 0, "assets": assets})
+        for band, value in (("green", (1+index)/2), ("swir16", (1-index)/2), ("scl", 5)):
+            values[day + band] = np.full((grid["height"], grid["width"]), value, dtype="float32")
+    monkeypatch.setattr(spectral_wf, "read_band", lambda asset, _: values[asset["href"]])
+    layer = spectral_wf.composite_period(tmp_path, "2024-05-01", scenes, geometry, grid, "ndsi", "May", "monthly")
+    assert layer["bands"][0]["mean"] == pytest.approx(.2, abs=1e-6)
+
+    key = uuid.uuid4().hex
+    job_id = "raster_" + key
+    job = Job(id=job_id, type="raster_workflow", status=JobStatus.RUNNING)
+    task = ProcessingTask(id=job_id, job=job, task_type="ndsi", attempt_count=1)
+    db_session.add(task)
+    db_session.commit()
+    plan = {"key":key, "geometry":geometry, "groups":{s["day"]:[s] for s in scenes},
+            "labels":{}, "discovery_summary":"Three fixture days."}
+    calls = []
+    async def render(_, directory, day, group, aoi, grid, idx, label, mode, cache):
+        calls.append(day)
+        if len(calls) == 2:
+            raise ValueError("fixture interruption")
+        return spectral_wf.render_day(directory, day, group, aoi, grid, idx, label)
+    monkeypatch.setattr(GeoProcessExecutor, "run_cpu_bound", render)
+    with pytest.raises(ValueError, match="fixture interruption"):
+        asyncio.run(spectral_wf.execute(job_id, plan, tmp_path))
+    db_session.refresh(task)
+    first = task.checkpoint["manifest"]["outputs"][0]
+    task.attempt_count = 2
+    db_session.commit()
+    result = asyncio.run(spectral_wf.execute(job_id, plan, tmp_path))
+    assert calls.count(scenes[0]["day"]) == 1 and len(result["outputs"]) == 3
+    assert result["outputs"][0]["sha256"] == first["sha256"]
+
+
+def test_upgrade_preserves_legacy_map_link_and_style(tmp_path):
+    from sqlalchemy import create_engine, text
+    from backend.app.dependencies.database import ensure_thematic_map_schema
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'legacy.db'}")
+    legend = {"2024-05-28": {"title": "Snow", "low": -1, "high": 1, "colors": ["#000000", "#ffffff"]}}
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE thematic_maps (id TEXT PRIMARY KEY, share_id TEXT, message_id INTEGER, "
+                          "job_id TEXT, legends JSON, geometry JSON, start_date TEXT, end_date TEXT)"))
+        conn.execute(text("INSERT INTO thematic_maps (id,share_id,message_id,job_id,legends) "
+                          "VALUES ('old-map','old-share',17,'old-raster',:legend)"), {"legend": json.dumps(legend)})
+    ensure_thematic_map_schema(engine)
+    ensure_thematic_map_schema(engine)
+    with engine.connect() as conn:
+        row = conn.execute(text("SELECT * FROM thematic_maps")).mappings().one()
+        assert (row["id"], row["share_id"], row["message_id"], row["job_id"]) == ("old-map","old-share",17,"old-raster")
+        assert row["revision"] == 1 and row["index_type"] == "ndsi" and json.loads(row["legends"]) == legend

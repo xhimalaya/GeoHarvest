@@ -2,7 +2,7 @@ import os
 import sys
 from pathlib import Path
 import pytest
-from fastapi.testclient import TestClient
+from workspace_client import editor_client
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR))
@@ -21,13 +21,6 @@ from pydantic import SecretStr
 def editor_test_clients(monkeypatch):
     """Existing integration clients represent signed-in workspace editors."""
     monkeypatch.setattr(settings, "editor_password", SecretStr("fixture-workspace"))
-    initialize = TestClient.__init__
-
-    def signed_in(client, *args, **kwargs):
-        initialize(client, *args, **kwargs)
-        client.auth = ("workspace", "fixture-workspace")
-
-    monkeypatch.setattr(TestClient, "__init__", signed_in)
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -47,7 +40,7 @@ def db_session():
 
 @pytest.fixture
 def client():
-    return TestClient(app)
+    return editor_client(app)
 
 
 @pytest.fixture(scope="session")
