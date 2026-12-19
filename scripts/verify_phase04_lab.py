@@ -39,6 +39,7 @@ from geoharvest_ai.hindcast import (
     HindcastSplitConfig,
     run_rolling_hindcast,
 )
+from geoharvest_ai.ops.telemetry import LabTrace
 
 ALL_NINE_EXPERTS: tuple[str, ...] = (
     "rf_baseline",
@@ -183,7 +184,9 @@ def run_verification(
             output_dir=str(out_dir / "hindcasts_fast"),
         )
 
-    result = run_rolling_hindcast(target_cube, cfg, enable_mlflow=enable_mlflow)
+    result = run_rolling_hindcast(
+        target_cube, cfg, enable_mlflow=enable_mlflow, on_fold=LabTrace(out_dir).fold
+    )
     oof_df = pd.read_parquet(result.oof_path)
     blind_df = pd.read_parquet(result.blind_test_path)
     combined_df = pd.concat([oof_df, blind_df], ignore_index=True)

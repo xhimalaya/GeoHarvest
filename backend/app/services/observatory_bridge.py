@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
+import csv
 import datetime
 import json
 import logging
+import os
+import shutil
 import uuid
 from collections.abc import Callable
 from pathlib import Path
@@ -20,6 +24,7 @@ from backend.app.models.models import (
     Job,
     JobStatus,
 )
+from backend.core.aoi.engine import AOIEngine
 from backend.core.earthengine.service import ee_service
 from backend.core.jobs.engine import compute_job_progress_stats, job_engine
 from backend.core.satellites.bands import sanitize_path_component
@@ -30,12 +35,226 @@ from geoharvest_ai.ops.schemas import (
     DataSourceConfig,
     DownloadVersionState,
     DownloadVersionSummary,
+    ObservatoryAOIOption,
 )
 
 logger = logging.getLogger("geoharvest.observatory.bridge")
 
 OBSERVATORY_JOB_TYPE = "observatory_sync"
-DEFAULT_LADAKH_BBOX = [75.5, 32.2, 79.9, 35.9]
+DEFAULT_OBSERVATORY_AOI_ID = "default_ladakh"
+DEFAULT_OBSERVATORY_AOI_NAME = "Ladakh Default (ladakh.geojson)"
+DEFAULT_LADAKH_BBOX = [72.51277, 32.25944, 80.419054, 37.08942]
+
+# Cache parsed/validated GeoJSON analysis keyed by (resolved_path, mtime_ns)
+_AOI_FILE_CACHE: dict[tuple[str, int], tuple[ObservatoryAOIOption, dict[str, Any]]] = {}
+
+
+def _filter_monthly_feed(path: Path, start: str, end: str) -> None:
+    """Keep rows in the requested calendar window without changing the source CSV."""
+    first, last = datetime.date.fromisoformat(start), datetime.date.fromisoformat(end)
+    filtered = path.with_suffix(".filtered.csv")
+    try:
+        with (
+            path.open(encoding="utf-8-sig", newline="") as src,
+            filtered.open("w", encoding="utf-8", newline="") as dst,
+        ):
+            reader = csv.DictReader(src)
+            if not reader.fieldnames or "time" not in reader.fieldnames:
+                raise ValueError("Monthly CSV needs a time column.")
+            writer = csv.DictWriter(dst, fieldnames=reader.fieldnames)
+            writer.writeheader()
+            found = False
+            for row in reader:
+                day = datetime.datetime.fromisoformat(row["time"]).date()
+                if first <= day <= last:
+                    writer.writerow(row)
+                    found = True
+            if not found:
+                raise ValueError("No CSV records in the selected date range.")
+        filtered.replace(path)
+    except Exception:
+        filtered.unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
+        raise
+
+
+def resolve_default_aoi_path() -> Path:
+    """Resolve the canonical default Ladakh GeoJSON path for the AI Observatory."""
+    primary = settings.base_dir / "configs" / "aois" / "ladakh.geojson"
+    if primary.is_file():
+        return primary
+    fallback = settings.base_dir / "resources" / "samples" / "ladakh.geojson"
+    if fallback.is_file():
+        return fallback
+    return primary
+
+
+def _load_aoi_from_file(
+    file_path: Path,
+    *,
+    aoi_id: str,
+    source: str,
+    default_name: str | None = None,
+    is_default: bool = False,
+) -> tuple[ObservatoryAOIOption, dict[str, Any]]:
+    resolved = file_path.resolve()
+    stat = resolved.stat()
+    cache_key = (f"{aoi_id}:{resolved}", stat.st_mtime_ns)
+    cached = _AOI_FILE_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    raw = json.loads(resolved.read_text(encoding="utf-8"))
+    features = raw.get("features", []) if isinstance(raw, dict) else []
+    props = features[0].get("properties", {}) if features and isinstance(features[0], dict) else {}
+
+    analysis = AOIEngine.validate_and_analyze(geojson_data=raw)
+    if not analysis.get("valid"):
+        raise ValueError(f"Invalid AOI GeoJSON in {file_path.name}: {analysis.get('error')}")
+
+    name = (
+        default_name
+        if is_default and default_name
+        else str(props.get("name") or default_name or aoi_id)
+    )
+    created_at = (
+        props.get("created_at")
+        or datetime.datetime.fromtimestamp(stat.st_mtime, datetime.UTC).isoformat()
+    )
+    area_km2 = float(analysis.get("area_km2") or props.get("area_km2") or 0.0)
+    bbox = [float(v) for v in (analysis.get("bbox") or props.get("bbox") or DEFAULT_LADAKH_BBOX)]
+    geom_type = str(analysis.get("geometry_type") or "Polygon")
+    normalized_geom = dict(analysis.get("normalized_geometry") or {})
+    download_url = (
+        f"/api/v1/observatory/aoi/geojson?aoi_id={aoi_id}"
+        if is_default
+        else f"/api/aoi/download/{aoi_id}"
+    )
+
+    option = ObservatoryAOIOption(
+        aoi_id=aoi_id,
+        name=name,
+        source="default" if source == "default" else "saved",
+        area_km2=round(area_km2, 2),
+        crs=str(analysis.get("crs") or props.get("crs") or "EPSG:4326"),
+        geometry_type=geom_type,
+        bbox=bbox,
+        file_name=file_path.name,
+        is_default=is_default,
+        created_at=str(created_at),
+        download_url=download_url,
+    )
+    _AOI_FILE_CACHE[cache_key] = (option, normalized_geom)
+    return option, normalized_geom
+
+
+def load_observatory_aoi(aoi_id: str) -> tuple[ObservatoryAOIOption, dict[str, Any]]:
+    """Load and validate an Observatory AOI by ID (default Ladakh or saved GeoHarvest AOI)."""
+    cleaned = aoi_id.strip()
+    if not cleaned or cleaned == DEFAULT_OBSERVATORY_AOI_ID:
+        default_path = resolve_default_aoi_path()
+        if not default_path.is_file():
+            fallback_geom = {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [DEFAULT_LADAKH_BBOX[0], DEFAULT_LADAKH_BBOX[1]],
+                        [DEFAULT_LADAKH_BBOX[2], DEFAULT_LADAKH_BBOX[1]],
+                        [DEFAULT_LADAKH_BBOX[2], DEFAULT_LADAKH_BBOX[3]],
+                        [DEFAULT_LADAKH_BBOX[0], DEFAULT_LADAKH_BBOX[3]],
+                        [DEFAULT_LADAKH_BBOX[0], DEFAULT_LADAKH_BBOX[1]],
+                    ]
+                ],
+            }
+            return (
+                ObservatoryAOIOption(
+                    aoi_id=DEFAULT_OBSERVATORY_AOI_ID,
+                    name=DEFAULT_OBSERVATORY_AOI_NAME,
+                    source="default",
+                    area_km2=0.0,
+                    crs="EPSG:4326",
+                    geometry_type="Polygon",
+                    bbox=list(DEFAULT_LADAKH_BBOX),
+                    file_name="ladakh.geojson",
+                    is_default=True,
+                ),
+                fallback_geom,
+            )
+        return _load_aoi_from_file(
+            default_path,
+            aoi_id=DEFAULT_OBSERVATORY_AOI_ID,
+            source="default",
+            default_name=DEFAULT_OBSERVATORY_AOI_NAME,
+            is_default=True,
+        )
+
+    if "/" in cleaned or "\\" in cleaned or ".." in cleaned:
+        raise KeyError(f"Invalid Observatory AOI id: {aoi_id!r}")
+
+    aois_root = settings.aois_dir.resolve()
+    candidate = (aois_root / f"{cleaned}.geojson").resolve()
+    if candidate.parent != aois_root or not candidate.is_file():
+        raise KeyError(f"Unknown Observatory AOI: {cleaned!r}")
+    return _load_aoi_from_file(candidate, aoi_id=cleaned, source="saved", is_default=False)
+
+
+def list_observatory_aois() -> list[ObservatoryAOIOption]:
+    """List the canonical Default Ladakh AOI followed by all saved GeoHarvest AOIs."""
+    options: list[ObservatoryAOIOption] = []
+    default_opt, _ = load_observatory_aoi(DEFAULT_OBSERVATORY_AOI_ID)
+    options.append(default_opt)
+
+    if settings.aois_dir.exists():
+        saved_files = sorted(
+            settings.aois_dir.glob("*.geojson"),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for path in saved_files:
+            aoi_id = path.stem
+            if aoi_id == DEFAULT_OBSERVATORY_AOI_ID:
+                continue
+            try:
+                opt, _ = _load_aoi_from_file(path, aoi_id=aoi_id, source="saved", is_default=False)
+                options.append(opt)
+            except Exception as exc:
+                logger.warning("Skipping unreadable saved AOI %s: %s", path.name, exc)
+    return options
+
+
+def resolve_effective_aoi(
+    active_aoi_id: str,
+    *,
+    requested_aoi_id: str | None = None,
+    explicit_aoi: dict[str, Any] | None = None,
+    explicit_bbox: list[float] | None = None,
+) -> tuple[str, str, dict[str, Any] | None, list[float]]:
+    """Resolve the geometry, bbox, and provenance label for an Observatory download."""
+    if explicit_aoi is not None or explicit_bbox is not None:
+        resolved_bbox = list(explicit_bbox) if explicit_bbox else list(DEFAULT_LADAKH_BBOX)
+        resolved_geom = explicit_aoi
+        if explicit_aoi is not None:
+            analysis = AOIEngine.validate_and_analyze(geojson_data=explicit_aoi)
+            if analysis.get("valid"):
+                resolved_geom = dict(analysis.get("normalized_geometry") or explicit_aoi)
+                if not explicit_bbox and analysis.get("bbox"):
+                    resolved_bbox = [float(v) for v in analysis["bbox"]]
+        return (
+            requested_aoi_id or "custom_inline",
+            "Custom Request AOI",
+            resolved_geom,
+            resolved_bbox,
+        )
+
+    if requested_aoi_id is not None and requested_aoi_id.strip():
+        opt, geom = load_observatory_aoi(requested_aoi_id.strip())
+        return opt.aoi_id, opt.name, geom, list(opt.bbox or DEFAULT_LADAKH_BBOX)
+
+    try:
+        opt, geom = load_observatory_aoi(active_aoi_id)
+    except KeyError:
+        opt, geom = load_observatory_aoi(DEFAULT_OBSERVATORY_AOI_ID)
+    return opt.aoi_id, opt.name, geom, list(opt.bbox or DEFAULT_LADAKH_BBOX)
 
 
 def _normalize_native_status(
@@ -65,8 +284,10 @@ def _job_to_download_summary(job: Job, downloads: list[Download]) -> DownloadVer
     meta = job.job_metadata or {}
     obs = meta.get("observatory") or {}
     _, _, _, _, computed_pct = compute_job_progress_stats(downloads)
-    progress = 100.0 if job.status == JobStatus.COMPLETED else (
-        computed_pct if downloads else float(job.progress or 0.0)
+    progress = (
+        100.0
+        if job.status == JobStatus.COMPLETED
+        else (computed_pct if downloads else float(job.progress or 0.0))
     )
     first_dest = downloads[0].destination if downloads else meta.get("destination_dir")
     created_at = job.created_at or datetime.datetime.now(datetime.UTC).replace(tzinfo=None)
@@ -92,6 +313,9 @@ def _job_to_download_summary(job: Job, downloads: list[Download]) -> DownloadVer
         created_at=created_at,
         completed_at=completed_at,
         error=job.error,
+        aoi_id=obs.get("aoi_id"),
+        aoi_name=obs.get("aoi_name"),
+        bbox=obs.get("bbox"),
     )
 
 
@@ -108,25 +332,43 @@ class GeoHarvestDownloadBridge:
         dataset_version: str | None = None,
         aoi: dict[str, Any] | None = None,
         bbox: list[float] | None = None,
+        aoi_id: str | None = None,
+        aoi_name: str | None = None,
         destination_dir: str | None = None,
         auto_execute: bool = True,
     ) -> DownloadVersionSummary:
         """Create a real GeoHarvest Job + Download record and enqueue execution on JobEngine."""
         now_naive = datetime.datetime.now(datetime.UTC).replace(tzinfo=None, microsecond=0)
         eff_start = date_start or source.archive_start_date.isoformat()
-        eff_end = (
-            date_end
-            or (
-                source.archive_end_date.isoformat()
-                if source.archive_end_date is not None
-                else datetime.date.today().isoformat()
-            )
+        eff_end = date_end or (
+            source.archive_end_date.isoformat()
+            if source.archive_end_date is not None
+            else datetime.date.today().isoformat()
         )
         version = (
             dataset_version.strip()
             if dataset_version and dataset_version.strip()
             else f"v{eff_end.replace('-', '')}_{uuid.uuid4().hex[:6]}"
         )
+
+        # Default to canonical Ladakh GeoJSON when caller omits explicit geometry/bbox
+        eff_aoi = aoi
+        eff_bbox = list(bbox) if bbox else None
+        eff_aoi_id = aoi_id
+        eff_aoi_name = aoi_name
+        if eff_aoi is None and eff_bbox is None:
+            resolved_id, resolved_name, resolved_geom, resolved_bbox = resolve_effective_aoi(
+                eff_aoi_id or DEFAULT_OBSERVATORY_AOI_ID,
+                requested_aoi_id=eff_aoi_id,
+            )
+            eff_aoi_id = resolved_id
+            eff_aoi_name = eff_aoi_name or resolved_name
+            eff_aoi = resolved_geom
+            eff_bbox = resolved_bbox
+        else:
+            eff_aoi_id = eff_aoi_id or DEFAULT_OBSERVATORY_AOI_ID
+            eff_aoi_name = eff_aoi_name or eff_aoi_id
+            eff_bbox = eff_bbox or list(DEFAULT_LADAKH_BBOX)
 
         safe_src = sanitize_path_component(source.source_id, default="source")
         safe_ver = sanitize_path_component(version, default="v1")
@@ -137,6 +379,8 @@ class GeoHarvestDownloadBridge:
         dest_root.mkdir(parents=True, exist_ok=True)
 
         ext = ".tif" if source.provider == "google_earth_engine" else ".json"
+        if source.extra_params.get("monthly_feed"):
+            ext = ".csv"
         dest_file = dest_root / f"{safe_src}_{safe_ver}{ext}"
 
         job_id = f"obs_{uuid.uuid4().hex[:10]}"
@@ -152,14 +396,16 @@ class GeoHarvestDownloadBridge:
             title=f"{source.name} [{version}]",
             platform=source.provider,
             sensor=source.asset_id,
-            bbox=bbox or DEFAULT_LADAKH_BBOX,
-            geometry=aoi or {},
+            bbox=eff_bbox,
+            geometry=eff_aoi or {},
             dataset_metadata={
                 "origin": "ai_observatory",
                 "source_id": source.source_id,
                 "dataset_version": version,
                 "date_start": eff_start,
                 "date_end": eff_end,
+                "aoi_id": eff_aoi_id,
+                "aoi_name": eff_aoi_name,
                 "variables": list(source.variables),
             },
         )
@@ -199,8 +445,10 @@ class GeoHarvestDownloadBridge:
                     "spatial_resolution": source.spatial_resolution,
                     "temporal_cadence": source.temporal_cadence,
                     "requires_spatial_aggregation": source.requires_spatial_aggregation,
-                    "aoi": aoi,
-                    "bbox": bbox or DEFAULT_LADAKH_BBOX,
+                    "aoi_id": eff_aoi_id,
+                    "aoi_name": eff_aoi_name,
+                    "aoi": eff_aoi,
+                    "bbox": eff_bbox,
                     "extra_params": dict(source.extra_params),
                 },
             },
@@ -248,14 +496,33 @@ class GeoHarvestDownloadBridge:
         extra = obs_meta.get("extra_params") or {}
         destination.parent.mkdir(parents=True, exist_ok=True)
 
-        if provider == "google_earth_engine":
+        if extra.get("monthly_feed") and not extra.get("download_url"):
+            root = Path(
+                os.getenv("GEOHARVEST_AI_FEED_DIR")
+                or settings.ai_feed_dir
+                or settings.base_dir / "data" / "feeds"
+            ).resolve()
+            feed = (root / f"{obs_meta['source_id']}.csv").resolve()
+            if feed.parent != root or not feed.is_file() or not feed.stat().st_size:
+                raise ValueError(
+                    f"Missing monthly CSV for {obs_meta['source_id']} in the feed directory"
+                )
+            shutil.copyfile(feed, destination)
+            await asyncio.to_thread(_filter_monthly_feed, destination, date_start, date_end)
+            return {"output_path": str(destination), "bytes_written": destination.stat().st_size}
+
+        if provider == "google_earth_engine" and not extra.get("monthly_feed"):
             scale_m = float(extra.get("scale_m") or 1000.0)
+            # Earth Engine filterDate excludes its end. The Observatory includes both dates.
+            static = str(obs_meta.get("temporal_cadence")).lower() == "static"
+            until = (datetime.date.fromisoformat(date_end) + datetime.timedelta(days=1)).isoformat()
             result = await ee_service.export_dataset(
                 dataset_id=asset_id,
                 geometry=obs_meta.get("aoi"),
                 bbox=obs_meta.get("bbox") or DEFAULT_LADAKH_BBOX,
-                date_start=date_start,
-                date_end=date_end,
+                date_start=None if static else date_start,
+                date_end=None if static else until,
+                allow_simulation=False,
                 destination_dir=str(destination.parent),
                 scale=scale_m,
                 crs="EPSG:4326",
@@ -275,6 +542,8 @@ class GeoHarvestDownloadBridge:
                 url=download_url.strip(),
                 destination=destination,
             )
+            if extra.get("monthly_feed"):
+                await asyncio.to_thread(_filter_monthly_feed, destination, date_start, date_end)
             file_bytes = destination.stat().st_size if destination.exists() else 0
             return {"output_path": str(destination), "bytes_written": file_bytes}
 
@@ -287,6 +556,9 @@ class GeoHarvestDownloadBridge:
             "dataset_version": obs_meta.get("dataset_version"),
             "date_start": date_start,
             "date_end": date_end,
+            "aoi_id": obs_meta.get("aoi_id"),
+            "aoi_name": obs_meta.get("aoi_name"),
+            "bbox": obs_meta.get("bbox") or DEFAULT_LADAKH_BBOX,
             "variables": obs_meta.get("variables") or [],
             "synced_at_utc": datetime.datetime.now(datetime.UTC).isoformat(),
         }
@@ -348,6 +620,12 @@ class GeoHarvestDownloadBridge:
         result: dict[str, Any] | None = None
         try:
             result = await self.execute_provider_download(obs_meta, destination)
+            if (
+                not result
+                or not result.get("bytes_written")
+                or not Path(result["output_path"]).is_file()
+            ):
+                raise ValueError("Provider returned no downloaded data")
         except Exception as exc:
             logger.warning("Observatory download job %s failed: %s", job_id, exc)
             error_msg = str(exc)[:1000]
@@ -460,7 +738,13 @@ observatory_bridge = GeoHarvestDownloadBridge()
 
 __all__ = [
     "DEFAULT_LADAKH_BBOX",
+    "DEFAULT_OBSERVATORY_AOI_ID",
+    "DEFAULT_OBSERVATORY_AOI_NAME",
     "GeoHarvestDownloadBridge",
     "OBSERVATORY_JOB_TYPE",
+    "list_observatory_aois",
+    "load_observatory_aoi",
     "observatory_bridge",
+    "resolve_default_aoi_path",
+    "resolve_effective_aoi",
 ]

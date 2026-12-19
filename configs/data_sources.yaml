@@ -1,9 +1,52 @@
-version: "1.0.0"
+version: "2.0.0"
 region: "Indus_Ladakh"
+default_aoi_id: "default_ladakh"
+default_aoi_path: "configs/aois/ladakh.geojson"
 
 sources:
+  # =========================================================================
+  # 1. PRIMARY TRAINING DATA SOURCES (P01–P09 | 1981–2025 | Monthly)
+  # =========================================================================
+
+  - source_id: "cds_era5_land_monthly"
+    name: "ERA5-Land Monthly Means — Snow Cover & Skin Temp (P01–P02)"
+    provider: "copernicus_cds"
+    asset_id: "reanalysis-era5-land-monthly-means"
+    variables:
+      - "snow_cover_pct"
+      - "lst_c"
+      - "air_temp_c"
+      - "precip_mm"
+      - "solar_rad_wm2"
+      - "wind_ms"
+      - "rh_pct"
+      - "soil_moisture"
+    band_mapping:
+      snow_cover_pct: "snow_cover"
+      lst_c: "skin_temperature"
+      air_temp_c: "2m_temperature"
+      precip_mm: "total_precipitation"
+      solar_rad_wm2: "surface_solar_radiation_downwards"
+      wind_ms: "10m_u_component_of_wind,10m_v_component_of_wind"
+      rh_pct: "2m_dewpoint_temperature"
+      soil_moisture: "volumetric_soil_water_layer_1"
+    spatial_resolution: "~9 km native (0.1 deg)"
+    temporal_cadence: "monthly"
+    archive_start_date: "1981-01-01"
+    archive_end_date: null
+    latency_days: 60
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "primary_training"
+      catalog_id: "P01, P02"
+      priority: "mandatory"
+      purpose: "Historical reference snow cover (P01) and skin temperature (P02), 1981–2025"
+      portal_url: "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land-monthly-means"
+
   - source_id: "gee_era5_land_monthly"
-    name: "ERA5-Land Monthly Aggregated (GEE)"
+    name: "ERA5-Land Monthly Aggregated (GEE Mirror)"
     provider: "google_earth_engine"
     asset_id: "ECMWF/ERA5_LAND/MONTHLY_AGGR"
     variables:
@@ -25,15 +68,113 @@ sources:
     archive_start_date: "1950-02-01"
     archive_end_date: null
     latency_days: 60
-    aoi_default: "Indus_Ladakh"
+    aoi_default: "default_ladakh"
     enabled: true
     requires_spatial_aggregation: false
     extra_params:
+      category: "primary_training"
+      catalog_id: "P01-GEE"
+      priority: "mandatory"
       scale_m: 11132
       reducer: "mean"
+      purpose: "Earth Engine cloud mirror of ERA5-Land monthly reanalysis"
+      portal_url: "https://developers.google.com/earth-engine/datasets/catalog/ECMWF_ERA5_LAND_MONTHLY_AGGR"
+
+  - source_id: "cds_ecmwf_seas5"
+    name: "ECMWF SEAS5 Seasonal Forecast Monthly (P03–P05)"
+    provider: "copernicus_cds"
+    asset_id: "seasonal-monthly-single-levels"
+    variables:
+      - "seas5_snow_anom"
+      - "air_temp_c"
+      - "soil_temp_l1"
+    band_mapping:
+      seas5_snow_anom: "snow_depth_water_equivalent"
+      air_temp_c: "2m_temperature"
+      soil_temp_l1: "soil_temperature_level_1"
+    spatial_resolution: "~1.0 deg CDS grid"
+    temporal_cadence: "monthly (5th)"
+    archive_start_date: "1981-01-01"
+    archive_end_date: null
+    latency_days: 5
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "primary_training"
+      catalog_id: "P03, P04, P05"
+      priority: "mandatory"
+      originating_centre: "ecmwf"
+      system: "51"
+      purpose: "Seasonal forecast predictors: 2 m air temp (P03), SWE (P04), soil temp L1 (P05)"
+      archive_note: "SEAS5 v5.1 hindcasts listed from 1981; general CDS catalog notes 1993 — verify early archive"
+      portal_url: "https://cds.climate.copernicus.eu/datasets/seasonal-monthly-single-levels"
+
+  - source_id: "cds_era5_pressure_levels"
+    name: "ERA5 Pressure Levels Monthly — 200 hPa Zonal Wind (P09)"
+    provider: "copernicus_cds"
+    asset_id: "reanalysis-era5-pressure-levels-monthly-means"
+    variables:
+      - "u200_zonal_wind"
+      - "wd_index"
+    band_mapping:
+      u200_zonal_wind: "u_component_of_wind@200hPa"
+      wd_index: "u200_subtropical_jet_proxy"
+    spatial_resolution: "0.25 deg"
+    temporal_cadence: "monthly"
+    archive_start_date: "1981-01-01"
+    archive_end_date: null
+    latency_days: 30
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "primary_training"
+      catalog_id: "P09"
+      priority: "mandatory"
+      pressure_level_hpa: 200
+      purpose: "Upper-atmospheric 200 hPa zonal circulation & Western Disturbance jet proxy"
+      portal_url: "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-pressure-levels-monthly-means"
+
+  - source_id: "noaa_cpc_teleconnections"
+    name: "NOAA Climate Indices — ENSO, IOD, NAO (P06–P08)"
+    provider: "noaa_cpc"
+    asset_id: "nao_enso_wd_indices"
+    variables:
+      - "enso_index"
+      - "iod_index"
+      - "nao_index"
+      - "wd_index"
+    band_mapping:
+      enso_index: "nino34_cpc"
+      iod_index: "dmi_noaa"
+      nao_index: "nao_monthly"
+      wd_index: "wd_500hpa_proxy"
+    spatial_resolution: "climate index"
+    temporal_cadence: "monthly"
+    archive_start_date: "1950-01-01"
+    archive_end_date: null
+    latency_days: 5
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "primary_training"
+      catalog_id: "P06, P07, P08"
+      priority: "mandatory"
+      purpose: "Large-scale climate indices: ENSO Niño 3.4 (P06), IOD/DMI (P07), NAO (P08)"
+      portal_url: "https://psl.noaa.gov/data/timeseries/month/Nino34_CPC/"
+      portal_urls:
+        enso_nino34: "https://psl.noaa.gov/data/timeseries/month/Nino34_CPC/"
+        iod_dmi: "https://psl.noaa.gov/data/timeseries/month/DMI/"
+        nao_cpc: "https://www.cpc.ncep.noaa.gov/products/precip/CWlink/pna/nao.shtml"
+
+  # =========================================================================
+  # 2. SATELLITE IMAGE LEARNING & VALIDATION (Earth Engine & NASA Earthdata)
+  # =========================================================================
 
   - source_id: "gee_modis_snow_v61"
-    name: "MODIS Terra Snow Cover Daily V6.1 (GEE)"
+    name: "MODIS Terra Snow Cover Daily V6.1 (MOD10A1.061)"
     provider: "google_earth_engine"
     asset_id: "MODIS/061/MOD10A1"
     variables:
@@ -49,36 +190,405 @@ sources:
     archive_start_date: "2000-02-24"
     archive_end_date: null
     latency_days: 3
-    aoi_default: "Indus_Ladakh"
+    aoi_default: "default_ladakh"
     enabled: true
     requires_spatial_aggregation: false
     extra_params:
+      category: "satellite_validation"
+      catalog_id: "SAT-MOD10A1"
+      priority: "high"
       scale_m: 500
       reducer: "median"
+      purpose: "Historical daily snow cover (500 m)"
+      portal_url: "https://developers.google.com/earth-engine/datasets/catalog/MODIS_061_MOD10A1"
 
   - source_id: "gee_modis_lst_v61"
-    name: "MODIS Terra Land Surface Temperature V6.1 (GEE)"
+    name: "MODIS Terra Day/Night LST V6.1 (MOD11A1.061)"
     provider: "google_earth_engine"
     asset_id: "MODIS/061/MOD11A1"
     variables:
       - "lst_c"
     band_mapping:
-      lst_c: "LST_Day_1km"
+      lst_c: "LST_Day_1km,LST_Night_1km"
     spatial_resolution: "1 km"
     temporal_cadence: "daily"
     archive_start_date: "2000-02-24"
     archive_end_date: null
     latency_days: 3
-    aoi_default: "Indus_Ladakh"
+    aoi_default: "default_ladakh"
     enabled: true
     requires_spatial_aggregation: false
     extra_params:
+      category: "satellite_validation"
+      catalog_id: "SAT-MOD11A1"
+      priority: "high"
       scale_m: 1000
       scale_factor: 0.02
       offset_kelvin: -273.15
+      purpose: "Historical day/night land surface temperature (1 km)"
+      portal_url: "https://developers.google.com/earth-engine/datasets/catalog/MODIS_061_MOD11A1"
+
+  - source_id: "nasa_viirs_noaa20_snow"
+    name: "VIIRS NOAA-20 Snow Cover Daily (VJ110A1.002)"
+    provider: "nasa_earthdata"
+    asset_id: "VJ110A1.002"
+    variables:
+      - "snow_cover_pct"
+      - "ndsi"
+      - "cloud_fraction"
+    band_mapping:
+      snow_cover_pct: "CGF_NDSI_Snow_Cover"
+      ndsi: "NDSI_Snow_Cover"
+      cloud_fraction: "Basic_QA"
+    spatial_resolution: "375 m"
+    temporal_cadence: "daily"
+    archive_start_date: "2018-01-05"
+    archive_end_date: null
+    latency_days: 2
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "satellite_validation"
+      catalog_id: "SAT-VJ110A1"
+      priority: "high"
+      purpose: "Current high-resolution snow cover (NOAA-20 VIIRS, 375 m)"
+      portal_url: "https://nsidc.org/data/vj110a1/versions/2"
+
+  - source_id: "nasa_viirs_noaa21_snow"
+    name: "VIIRS NOAA-21 Snow Cover Daily (VJ210A1.002)"
+    provider: "nasa_earthdata"
+    asset_id: "VJ210A1.002"
+    variables:
+      - "snow_cover_pct"
+      - "ndsi"
+      - "cloud_fraction"
+    band_mapping:
+      snow_cover_pct: "CGF_NDSI_Snow_Cover"
+      ndsi: "NDSI_Snow_Cover"
+      cloud_fraction: "Basic_QA"
+    spatial_resolution: "375 m"
+    temporal_cadence: "daily"
+    archive_start_date: "2023-01-01"
+    archive_end_date: null
+    latency_days: 2
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "satellite_validation"
+      catalog_id: "SAT-VJ210A1"
+      priority: "high"
+      purpose: "Current high-resolution snow cover (NOAA-21 VIIRS, 375 m)"
+      portal_url: "https://nsidc.org/data/vj210a1/versions/2"
+
+  - source_id: "nasa_viirs_noaa20_lst"
+    name: "VIIRS NOAA-20 Day/Night LST (VJ121A1D/N.002)"
+    provider: "nasa_earthdata"
+    asset_id: "VJ121A1D/N.002"
+    variables:
+      - "lst_c"
+    band_mapping:
+      lst_c: "LST_1KM"
+    spatial_resolution: "1 km"
+    temporal_cadence: "daily"
+    archive_start_date: "2018-01-05"
+    archive_end_date: null
+    latency_days: 2
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "satellite_validation"
+      catalog_id: "SAT-VJ121A1"
+      priority: "high"
+      purpose: "Current day/night land surface temperature (NOAA-20 VIIRS, 1 km)"
+      portal_url: "https://lpdaac.usgs.gov/products/vj121a1dv002/"
+
+  - source_id: "nasa_viirs_noaa21_lst"
+    name: "VIIRS NOAA-21 Day/Night LST (VJ221A1D/N.002)"
+    provider: "nasa_earthdata"
+    asset_id: "VJ221A1D/N.002"
+    variables:
+      - "lst_c"
+    band_mapping:
+      lst_c: "LST_1KM"
+    spatial_resolution: "1 km"
+    temporal_cadence: "daily"
+    archive_start_date: "2023-01-01"
+    archive_end_date: null
+    latency_days: 2
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "satellite_validation"
+      catalog_id: "SAT-VJ221A1"
+      priority: "high"
+      purpose: "Current day/night land surface temperature (NOAA-21 VIIRS, 1 km)"
+      portal_url: "https://lpdaac.usgs.gov/products/vj221a1dv002/"
+
+  - source_id: "gee_sentinel2_sr"
+    name: "Sentinel-2 Level-2A Surface Reflectance Harmonized (GEE)"
+    provider: "google_earth_engine"
+    asset_id: "COPERNICUS/S2_SR_HARMONIZED"
+    variables:
+      - "ndsi"
+      - "cloud_fraction"
+    band_mapping:
+      ndsi: "B3,B11"
+      cloud_fraction: "SCL"
+    spatial_resolution: "10–20 m"
+    temporal_cadence: "5 days"
+    archive_start_date: "2017-03-28"
+    archive_end_date: null
+    latency_days: 2
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "satellite_validation"
+      catalog_id: "SAT-S2L2A"
+      priority: "high"
+      scale_m: 20
+      max_cloud_cover: 80
+      purpose: "Detailed high-resolution snow mapping (10–20 m)"
+      portal_url: "https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_S2_SR_HARMONIZED"
+
+  - source_id: "gee_copernicus_dem_glo30"
+    name: "Copernicus DEM GLO-30 2024_1 (GEE)"
+    provider: "google_earth_engine"
+    asset_id: "COPERNICUS/DEM/GLO30_2024_1"
+    variables:
+      - "elevation_m"
+      - "slope_deg"
+      - "aspect_deg"
+    band_mapping:
+      elevation_m: "DEM"
+    spatial_resolution: "30 m"
+    temporal_cadence: "static"
+    archive_start_date: "2024-01-01"
+    archive_end_date: null
+    latency_days: 0
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "satellite_validation"
+      catalog_id: "SAT-DEM30"
+      priority: "high"
+      scale_m: 30
+      purpose: "Elevation bands and terrain attributes (2024_1 release superseding legacy GLO30)"
+      portal_url: "https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_DEM_GLO30"
+
+  # =========================================================================
+  # 3. PHYSICS-INFORMED PARAMETER AGENTS (Hourly ERA5-Land)
+  # =========================================================================
+
+  - source_id: "cds_era5_land_hourly_physics"
+    name: "ERA5-Land Hourly — Physics Parameter Agents Network"
+    provider: "copernicus_cds"
+    asset_id: "reanalysis-era5-land"
+    variables:
+      - "air_temp_c"
+      - "wind_ms"
+      - "lst_c"
+      - "rh_pct"
+      - "surface_pressure_pa"
+      - "solar_rad_wm2"
+      - "thermal_rad_wm2"
+      - "snow_cover_pct"
+      - "snowfall_swe"
+      - "snowmelt"
+      - "surface_albedo"
+      - "soil_moisture"
+      - "soil_temp_l1"
+    band_mapping:
+      air_temp_c: "2m_temperature"
+      wind_ms: "10m_u_component_of_wind,10m_v_component_of_wind"
+      lst_c: "skin_temperature"
+      rh_pct: "2m_dewpoint_temperature,2m_temperature"
+      surface_pressure_pa: "surface_pressure"
+      solar_rad_wm2: "surface_solar_radiation_downwards"
+      thermal_rad_wm2: "surface_thermal_radiation_downwards"
+      snow_cover_pct: "snow_cover"
+      snowfall_swe: "snowfall,snow_depth"
+      snowmelt: "snowmelt"
+      surface_albedo: "forecast_albedo"
+      soil_moisture: "volumetric_soil_water_layer_1"
+      soil_temp_l1: "soil_temperature_level_1"
+    spatial_resolution: "~9 km native (0.1 deg)"
+    temporal_cadence: "hourly"
+    archive_start_date: "1981-01-01"
+    archive_end_date: null
+    latency_days: 60
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "physics_agents"
+      catalog_id: "PHYS-ERA5H"
+      priority: "high"
+      purpose: "Hourly physical energy-balance & snowmelt interaction experiments (separate from 9-predictor thesis model)"
+      high_priority_agents:
+        - "Temperature"
+        - "Airflow"
+        - "Surface temperature"
+        - "Humidity"
+        - "Atmospheric pressure"
+        - "Radiation"
+        - "Snow cover"
+        - "Snow accumulation"
+        - "Snowmelt"
+        - "Albedo"
+      medium_priority_agents:
+        - "Soil moisture"
+        - "Soil temperature"
+      later_agents:
+        - "Runoff"
+        - "Evaporation"
+      portal_url: "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-land"
+
+  # =========================================================================
+  # 4. GROUND OBSERVATION SOURCES (Ladakh Instruments — Spatial Agg Required)
+  # =========================================================================
+
+  - source_id: "ladakh_aws_network"
+    name: "Ladakh AWS Network (ISRO, Ahmedabad Univ, University AWS)"
+    provider: "local_aws"
+    asset_id: "ladakh_aws_stations"
+    variables:
+      - "air_temp_c"
+      - "precip_mm"
+      - "rh_pct"
+      - "wind_ms"
+      - "surface_pressure_pa"
+    band_mapping:
+      air_temp_c: "T2M_C"
+      precip_mm: "PRECIP_MM"
+      rh_pct: "RH_PCT"
+      wind_ms: "WS_MS"
+      surface_pressure_pa: "PRES_PA"
+    spatial_resolution: "point_aws"
+    temporal_cadence: "sub-hourly/daily"
+    archive_start_date: "2015-01-01"
+    archive_end_date: null
+    latency_days: 1
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: true
+    extra_params:
+      category: "ground_observations"
+      catalog_id: "GND-AWS"
+      priority: "high"
+      support_type: "point_aws"
+      spatial_aggregation_required: true
+      purpose: "Atmospheric validation, independent comparison & regional calibration"
+      instruments:
+        - "ISRO AWS (temperature, humidity, pressure, wind, rainfall)"
+        - "Ahmedabad University AWS (meteorological observations)"
+        - "University AWS (local meteorological conditions)"
+      required_station_metadata:
+        - "station_id_and_coordinates"
+        - "elevation_and_sensor_height"
+        - "historical_observation_period"
+        - "sampling_frequency"
+        - "measurement_units"
+        - "calibration_history"
+        - "missing_observations_and_qc_flags"
+        - "instrument_replacement_history"
+
+  - source_id: "ladakh_cryo_ground_instruments"
+    name: "Ladakh Cryosphere, Radiometer & Ground Instruments"
+    provider: "local_aws"
+    asset_id: "ladakh_cryo_ground_instruments"
+    variables:
+      - "snow_depth_m"
+      - "lst_c"
+      - "cloud_base_height_m"
+      - "stream_flow"
+      - "pm25_pm10"
+      - "lidar_snow_terrain"
+    band_mapping:
+      snow_depth_m: "SNOW_DEPTH_M"
+      lst_c: "RAD_SURF_TEMP_C"
+      cloud_base_height_m: "CEILOMETER_CBH_M"
+      stream_flow: "STREAM_FLOW_TEMP_LEVEL"
+      pm25_pm10: "AQ_PM25_PM10"
+      lidar_snow_terrain: "LIDAR_TERRAIN_SNOW"
+    spatial_resolution: "point_aws / site"
+    temporal_cadence: "sub-hourly/campaign"
+    archive_start_date: "2015-01-01"
+    archive_end_date: null
+    latency_days: 1
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: true
+    extra_params:
+      category: "ground_observations"
+      catalog_id: "GND-CRYO"
+      priority: "high"
+      support_type: "point_aws"
+      spatial_aggregation_required: true
+      purpose: "Snow accumulation & LST validation, cloud analysis, hydrology, aerosol & visual evidence"
+      instruments:
+        - "Snow depth sensor (snow accumulation validation)"
+        - "Surface radiometer (radiometric LST validation)"
+        - "Ceilometer (cloud base height)"
+        - "Stream sensors (flow, temperature, water level)"
+        - "Air quality sensors (PM2.5, PM10)"
+        - "Field photographs (snow, patchy snow, snow-free)"
+        - "LiDAR (terrain and snow measurements)"
+
+  # =========================================================================
+  # 5. SCIENTIFIC KNOWLEDGE TRAINING SOURCES
+  # =========================================================================
+
+  - source_id: "scientific_knowledge_corpus"
+    name: "Scientific Knowledge Corpus (Cryosphere, Climate & Himalayan Literature)"
+    provider: "custom"
+    asset_id: "third_pole_scientific_knowledge_corpus"
+    variables:
+      - "physical_equations"
+      - "climate_mechanisms"
+      - "algorithm_docs"
+      - "institutional_records"
+    band_mapping: {}
+    spatial_resolution: "knowledge_corpus"
+    temporal_cadence: "continuous"
+    archive_start_date: "1980-01-01"
+    archive_end_date: null
+    latency_days: 0
+    aoi_default: "default_ladakh"
+    enabled: true
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "scientific_knowledge"
+      catalog_id: "KNOW-01"
+      priority: "high"
+      purpose: "Automated relationship discovery retaining references, dates, geographic applicability & licensing"
+      knowledge_sources:
+        - "Wikipedia (terminology and fundamental concepts)"
+        - "Wikidata (structured scientific entities)"
+        - "OpenAlex (scientific publication discovery)"
+        - "NASA Earthdata (satellite product algorithms)"
+        - "ECMWF (atmospheric science and equations)"
+        - "NOAA (climate processes)"
+        - "NSIDC (snow, ice and cryosphere science)"
+        - "Copernicus Publications (open-access research papers)"
+        - "IPCC (established climate mechanisms)"
+        - "ISRO publications (Indian remote sensing research)"
+        - "IMD publications (regional meteorology)"
+        - "University research repositories (Himalayan research)"
+        - "Approved Excel and CSV files (institutional observations)"
+        - "Field photographs (visual environmental evidence)"
+
+  # =========================================================================
+  # 6. POSTPONED / FUTURE EXPANSION DATA SOURCES
+  # =========================================================================
 
   - source_id: "gee_sentinel1_grd"
-    name: "Sentinel-1 SAR GRD All-Weather Wet Snow (GEE)"
+    name: "Sentinel-1 SAR GRD (Wet Snow & Flood Mapping)"
     provider: "google_earth_engine"
     asset_id: "COPERNICUS/S1_GRD"
     variables:
@@ -90,99 +600,211 @@ sources:
     archive_start_date: "2014-10-03"
     archive_end_date: null
     latency_days: 2
-    aoi_default: "Indus_Ladakh"
+    aoi_default: "default_ladakh"
     enabled: true
     requires_spatial_aggregation: false
     extra_params:
+      category: "postponed"
+      catalog_id: "POST-S1"
+      priority: "postponed"
       scale_m: 30
       instrument_mode: "IW"
+      purpose: "Wet snow and flood mapping (bulk download postponed; metadata kept active for SAR fallback)"
+      portal_url: "https://developers.google.com/earth-engine/datasets/catalog/COPERNICUS_S1_GRD"
 
-  - source_id: "gee_sentinel2_sr"
-    name: "Sentinel-2 Surface Reflectance Harmonized (GEE)"
-    provider: "google_earth_engine"
-    asset_id: "COPERNICUS/S2_SR_HARMONIZED"
+  - source_id: "postponed_gpm_imerg"
+    name: "GPM IMERG Final Precipitation (Postponed)"
+    provider: "nasa_earthdata"
+    asset_id: "GPM_3IMERGDF.07"
     variables:
-      - "ndsi"
-      - "cloud_fraction"
+      - "precip_mm"
     band_mapping:
-      ndsi: "B3,B11"
-      cloud_fraction: "SCL"
-    spatial_resolution: "10-20 m"
-    temporal_cadence: "5 days"
-    archive_start_date: "2017-03-28"
+      precip_mm: "precipitation"
+    spatial_resolution: "0.1 deg (~10 km)"
+    temporal_cadence: "daily"
+    archive_start_date: "2000-06-01"
     archive_end_date: null
-    latency_days: 2
-    aoi_default: "Indus_Ladakh"
-    enabled: true
+    latency_days: 90
+    aoi_default: "default_ladakh"
+    enabled: false
     requires_spatial_aggregation: false
     extra_params:
-      scale_m: 20
-      max_cloud_cover: 80
+      category: "postponed"
+      catalog_id: "POST-GPM"
+      priority: "postponed"
+      purpose: "Future expansion: extreme precipitation and flash floods"
 
-  - source_id: "cds_ecmwf_seas5"
-    name: "ECMWF SEAS5 Seasonal Forecast Monthly (CDS)"
-    provider: "copernicus_cds"
-    asset_id: "seasonal-monthly-single-levels"
+  - source_id: "postponed_chirps"
+    name: "CHIRPS Historical Rainfall (Postponed)"
+    provider: "google_earth_engine"
+    asset_id: "UCSB-CHG/CHIRPS/DAILY"
     variables:
-      - "seas5_snow_anom"
+      - "precip_mm"
     band_mapping:
-      seas5_snow_anom: "snow_depth"
-    spatial_resolution: "1.0 deg"
-    temporal_cadence: "monthly (5th)"
+      precip_mm: "precipitation"
+    spatial_resolution: "0.05 deg (~5.5 km)"
+    temporal_cadence: "daily"
     archive_start_date: "1981-01-01"
     archive_end_date: null
-    latency_days: 5
-    aoi_default: "Indus_Ladakh"
-    enabled: true
+    latency_days: 30
+    aoi_default: "default_ladakh"
+    enabled: false
     requires_spatial_aggregation: false
     extra_params:
-      originating_centre: "ecmwf"
-      system: "51"
+      category: "postponed"
+      catalog_id: "POST-CHIRPS"
+      priority: "postponed"
+      purpose: "Future expansion: historical rainfall"
 
-  - source_id: "noaa_cpc_teleconnections"
-    name: "NOAA CPC Synoptic Teleconnection Indices"
-    provider: "noaa_cpc"
-    asset_id: "nao_enso_wd_indices"
+  - source_id: "postponed_landsat_8_9"
+    name: "Landsat 8/9 Collection 2 Level-2 (Postponed)"
+    provider: "google_earth_engine"
+    asset_id: "LANDSAT/LC08/C02/T1_L2"
     variables:
-      - "nao_index"
-      - "enso_index"
-      - "wd_index"
+      - "ndsi"
+      - "lst_c"
     band_mapping:
-      nao_index: "nao_monthly"
-      enso_index: "nino34_anom"
-      wd_index: "wd_500hpa_proxy"
-    spatial_resolution: "synoptic"
-    temporal_cadence: "monthly"
-    archive_start_date: "1950-01-01"
+      ndsi: "SR_B3,SR_B6"
+      lst_c: "ST_B10"
+    spatial_resolution: "30 m"
+    temporal_cadence: "8-16 days"
+    archive_start_date: "2013-03-18"
     archive_end_date: null
-    latency_days: 5
-    aoi_default: "Indus_Ladakh"
-    enabled: true
+    latency_days: 14
+    aoi_default: "default_ladakh"
+    enabled: false
     requires_spatial_aggregation: false
-    extra_params: {}
+    extra_params:
+      category: "postponed"
+      catalog_id: "POST-L89"
+      priority: "postponed"
+      purpose: "Future expansion: detailed historical surface changes"
 
-  - source_id: "ladakh_aws_network"
-    name: "Ladakh Automatic Weather Station Network"
-    provider: "local_aws"
-    asset_id: "ladakh_aws_stations"
+  - source_id: "postponed_cmip6"
+    name: "CMIP6 Climate Projections (Postponed)"
+    provider: "copernicus_cds"
+    asset_id: "projections-cmip6"
     variables:
       - "air_temp_c"
       - "precip_mm"
-      - "rh_pct"
-      - "wind_ms"
-    band_mapping:
-      air_temp_c: "T2M_C"
-      precip_mm: "PRECIP_MM"
-      rh_pct: "RH_PCT"
-      wind_ms: "WS_MS"
-    spatial_resolution: "point_aws"
-    temporal_cadence: "sub-hourly/daily"
-    archive_start_date: "2015-01-01"
+      - "snow_cover_pct"
+    band_mapping: {}
+    spatial_resolution: "0.5–1.0 deg"
+    temporal_cadence: "monthly"
+    archive_start_date: "1850-01-01"
     archive_end_date: null
-    latency_days: 1
-    aoi_default: "Indus_Ladakh"
-    enabled: true
-    requires_spatial_aggregation: true
+    latency_days: 0
+    aoi_default: "default_ladakh"
+    enabled: false
+    requires_spatial_aggregation: false
     extra_params:
-      support_type: "point_aws"
-      spatial_aggregation_required: true
+      category: "postponed"
+      catalog_id: "POST-CMIP6"
+      priority: "postponed"
+      purpose: "Future expansion: climate model pretraining"
+
+  - source_id: "postponed_cams"
+    name: "CAMS Global Atmospheric Reanalysis EAC4 (Postponed)"
+    provider: "copernicus_cds"
+    asset_id: "cams-global-reanalysis-eac4"
+    variables:
+      - "aerosol_od"
+    band_mapping: {}
+    spatial_resolution: "0.75 deg"
+    temporal_cadence: "3-hourly/monthly"
+    archive_start_date: "2003-01-01"
+    archive_end_date: null
+    latency_days: 90
+    aoi_default: "default_ladakh"
+    enabled: false
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "postponed"
+      catalog_id: "POST-CAMS"
+      priority: "postponed"
+      purpose: "Future expansion: aerosol and atmospheric composition"
+
+  - source_id: "postponed_sentinel5p"
+    name: "Sentinel-5P TROPOMI Atmospheric Pollutants (Postponed)"
+    provider: "google_earth_engine"
+    asset_id: "COPERNICUS/S5P/OFFL/L3_AER_AI"
+    variables:
+      - "aerosol_index"
+    band_mapping:
+      aerosol_index: "absorbing_aerosol_index"
+    spatial_resolution: "1.1 km"
+    temporal_cadence: "daily"
+    archive_start_date: "2018-07-10"
+    archive_end_date: null
+    latency_days: 5
+    aoi_default: "default_ladakh"
+    enabled: false
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "postponed"
+      catalog_id: "POST-S5P"
+      priority: "postponed"
+      purpose: "Future expansion: atmospheric pollutants"
+
+  - source_id: "postponed_grace"
+    name: "GRACE / GRACE-FO Mascon Terrestrial Water Storage (Postponed)"
+    provider: "nasa_earthdata"
+    asset_id: "TELLUS_GRAC-GRFO_MASCON_CRI_GRID_RL06.3_V4"
+    variables:
+      - "terrestrial_water_storage"
+    band_mapping: {}
+    spatial_resolution: "0.5 deg (~55 km)"
+    temporal_cadence: "monthly"
+    archive_start_date: "2002-04-01"
+    archive_end_date: null
+    latency_days: 60
+    aoi_default: "default_ladakh"
+    enabled: false
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "postponed"
+      catalog_id: "POST-GRACE"
+      priority: "postponed"
+      purpose: "Future expansion: regional water storage"
+
+  - source_id: "postponed_smap"
+    name: "SMAP Enhanced L3 Soil Moisture (Postponed)"
+    provider: "nasa_earthdata"
+    asset_id: "SPL3SMP_E.006"
+    variables:
+      - "soil_moisture"
+    band_mapping: {}
+    spatial_resolution: "9 km"
+    temporal_cadence: "daily"
+    archive_start_date: "2015-03-31"
+    archive_end_date: null
+    latency_days: 3
+    aoi_default: "default_ladakh"
+    enabled: false
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "postponed"
+      catalog_id: "POST-SMAP"
+      priority: "postponed"
+      purpose: "Future expansion: satellite soil moisture"
+
+  - source_id: "postponed_icesat2"
+    name: "ICESat-2 ATL06 Land Ice & Cryosphere Elevation (Postponed)"
+    provider: "nasa_earthdata"
+    asset_id: "ATL06.006"
+    variables:
+      - "surface_elevation_m"
+    band_mapping: {}
+    spatial_resolution: "40 m along-track"
+    temporal_cadence: "91 days"
+    archive_start_date: "2018-10-14"
+    archive_end_date: null
+    latency_days: 45
+    aoi_default: "default_ladakh"
+    enabled: false
+    requires_spatial_aggregation: false
+    extra_params:
+      category: "postponed"
+      catalog_id: "POST-ICESAT2"
+      priority: "postponed"
+      purpose: "Future expansion: elevation and cryosphere analysis"

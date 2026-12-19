@@ -5,9 +5,15 @@ from __future__ import annotations
 import asyncio
 import calendar
 import contextlib
+import logging
+import math
 import uuid
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from filelock import FileLock, Timeout
 
 from geoharvest_ai.ops.schemas import (
     DataSourceConfig,
@@ -90,9 +96,7 @@ def compute_next_run_at(
     if interval_type == "cron":
         fields = interval_value.strip().split()
         if len(fields) != 5:
-            raise ValueError(
-                f"cron expression must have exactly 5 fields, got {interval_value!r}"
-            )
+            raise ValueError(f"cron expression must have exactly 5 fields, got {interval_value!r}")
         min_f, hour_f, dom_f, month_f, dow_f = fields
         # Advance minute-by-minute up to 366 days to find the next exact match deterministically
         cursor = ref + timedelta(minutes=1)
@@ -135,6 +139,12 @@ def evaluate_champion_challenger(
     champ_crps = champion_metrics.get("crps")
     cand_crps = candidate_metrics.get("crps")
 
+    if not all(
+        math.isfinite(value) and value >= 0
+        for metrics in (champion_metrics, candidate_metrics)
+        for value in metrics.values()
+    ):
+        return "rejected", "Invalid non-finite or negative performance metric."
     if cand_rmse is None:
         return "rejected", "Candidate run did not report RMSE."
 
@@ -164,7 +174,7 @@ def evaluate_champion_challenger(
     improved_crps = (
         champ_crps is not None and cand_crps is not None and cand_crps < champ_crps - 1e-12
     )
-    if max_rmse_regression_pct == 0.0 and not (improved_rmse or improved_crps):
+    if not (improved_rmse or improved_crps):
         return (
             "rejected",
             f"Rejected: candidate did not improve over champion (RMSE {cand_rmse:.4f} vs "
@@ -185,24 +195,6 @@ def evaluate_champion_challenger(
     )
 
 
-def _default_training_runner(
-    cutoff_date: date,
-    dataset_versions: dict[str, str],
-    target_variables: list[str],
-    lead_months: list[int],
-) -> tuple[dict[str, float], dict[str, float]]:
-    """Deterministic headless dry-run evaluator used before Phase 3-4 experts are wired in."""
-    _ = (cutoff_date, target_variables, lead_months)
-    n_versions = len(dataset_versions)
-    champion = {"rmse": 0.62, "crps": 0.38}
-    improvement = 0.03 if n_versions > 0 else 0.015
-    candidate = {
-        "rmse": round(champion["rmse"] - improvement, 4),
-        "crps": round(champion["crps"] - improvement * 0.6, 4),
-    }
-    return champion, candidate
-
-
 class RetrainScheduler:
     """Evaluates due schedules, dispatches native downloads, and enforces anti-leakage cutoffs."""
 
@@ -212,10 +204,15 @@ class RetrainScheduler:
         *,
         download_dispatcher: DownloadDispatcher | None = None,
         training_runner: TrainingRunner | None = None,
+        cube_path: Path | None = None,
+        feed_resolver: Callable[[dict[str, str]], dict[str, Path]] | None = None,
     ) -> None:
         self._store = store
         self._download_dispatcher = download_dispatcher
-        self._training_runner = training_runner or _default_training_runner
+        self._training_runner = training_runner
+        self._cube_path = cube_path
+        self._feed_resolver = feed_resolver
+        self._lock = FileLock(str(store.db_path) + ".training.lock", timeout=0)
         self._bg_task: asyncio.Task[None] | None = None
         self._stop_event: asyncio.Event | None = None
 
@@ -240,8 +237,8 @@ class RetrainScheduler:
         interval_type = payload.interval_type or existing.interval_type
         interval_value = payload.interval_value or existing.interval_value
         recompute = (
-            payload.interval_type is not None
-            or payload.interval_value is not None
+            interval_type != existing.interval_type
+            or interval_value != existing.interval_value
             or (payload.enabled is True and existing.next_run_at is None)
         )
         next_run = (
@@ -262,7 +259,15 @@ class RetrainScheduler:
                 due.append(sched)
         return due
 
-    def trigger_run(
+    def trigger_run(self, **kwargs: Any) -> RetrainRunRecord:
+        """Serialize promotions across manual calls, scheduler loops and workers."""
+        try:
+            with self._lock:
+                return self._execute(**kwargs)
+        except Timeout as exc:
+            raise ValueError("A retraining run is already active") from exc
+
+    def _execute(
         self,
         *,
         schedule_id: str | None = None,
@@ -272,6 +277,8 @@ class RetrainScheduler:
         sync_sources: bool | None = None,
         auto_promote: bool | None = None,
         max_rmse_regression_pct: float | None = None,
+        targets: list[str] | None = None,
+        leads: list[int] | None = None,
     ) -> RetrainRunRecord:
         """Execute a retraining run enforcing strict ``data_cutoff_date <= run_timestamp``."""
         run_ts = (now or _utc_now()).astimezone(UTC)
@@ -302,11 +309,15 @@ class RetrainScheduler:
             if max_rmse_regression_pct is not None
             else (schedule.max_rmse_regression_pct if schedule else 0.0)
         )
-        target_vars = (
-            list(schedule.target_variables) if schedule else ["snow_cover_anomaly", "lst_anomaly"]
+        target_vars: list[str] = (
+            [str(v) for v in schedule.target_variables]
+            if schedule
+            else (targets or ["snow_cover_anomaly", "lst_anomaly"])
         )
-        lead_months = list(schedule.lead_months) if schedule else [1, 2, 3]
+        lead_months = list(schedule.lead_months) if schedule else (leads or [1, 2, 3])
 
+        target_vars = sorted(set(target_vars))
+        lead_months = sorted(set(lead_months))
         run_id = f"run_{uuid.uuid4().hex[:12]}"
         record = RetrainRunRecord(
             run_id=run_id,
@@ -319,25 +330,72 @@ class RetrainScheduler:
         self._store.save_retrain_run(record)
 
         dataset_versions: dict[str, str] = {}
+        model = None
         try:
-            if do_sync and self._download_dispatcher is not None:
+            enabled_sources = self._store.list_sources(include_disabled=False)
+            if self._training_runner is None and (
+                self._cube_path is None or not self._cube_path.is_dir()
+            ):
+                raise ValueError(
+                    "Configure GEOHARVEST_AI_CUBE_PATH with a prepared monthly Zarr v3 cube."
+                )
+            if do_sync:
+                if self._download_dispatcher is None:
+                    raise ValueError("Source synchronization is unavailable")
                 record = record.model_copy(update={"status": "downloading_data"})
                 self._store.save_retrain_run(record)
-                enabled_sources = self._store.list_sources(include_disabled=False)
                 dataset_versions = dict(self._download_dispatcher(enabled_sources, cutoff))
+                if not dataset_versions:
+                    raise ValueError(
+                        "No enabled monthly feeds to sync. Configure a feed or disable sync."
+                    )
 
             record = record.model_copy(
                 update={"status": "training", "dataset_versions_used": dataset_versions}
             )
             self._store.save_retrain_run(record)
 
-            champion_metrics, candidate_metrics = self._training_runner(
-                cutoff, dataset_versions, target_vars, lead_months
-            )
+            if self._training_runner is not None:
+                champion_metrics, candidate_metrics = self._training_runner(
+                    cutoff, dataset_versions, target_vars, lead_months
+                )
+            else:
+                from geoharvest_ai.ops.training import train_from_cube
 
+                feeds = (
+                    self._feed_resolver(dataset_versions) if do_sync and self._feed_resolver else {}
+                )
+                if set(feeds) != set(dataset_versions):
+                    raise ValueError(
+                        "Cannot train until all requested source versions are available"
+                    )
+                result = train_from_cube(
+                    self._store,
+                    self._cube_path,
+                    run_id,
+                    cutoff,
+                    target_vars,
+                    lead_months,
+                    dataset_versions,
+                    enabled_sources,
+                    feeds,
+                )
+                champion_metrics, candidate_metrics, model = (
+                    result.champion,
+                    result.candidate,
+                    result.model,
+                )
+
+            if not all(
+                math.isfinite(value) and value >= 0
+                for metrics in (champion_metrics, candidate_metrics)
+                for value in metrics.values()
+            ):
+                raise ValueError("Training produced invalid scores")
             record = record.model_copy(
                 update={
                     "status": "evaluating",
+                    "dataset_versions_used": dataset_versions,
                     "champion_metrics": champion_metrics,
                     "candidate_metrics": candidate_metrics,
                 }
@@ -350,6 +408,11 @@ class RetrainScheduler:
                 auto_promote=do_promote,
                 max_rmse_regression_pct=max_reg,
             )
+            if model:
+                if model["synthetic"]:
+                    final_status = "rejected"
+                    decision = "Synthetic evaluation only. Promotion disabled."
+                decision = f"E06 vs {model['baseline']} through {model['last_target']}. {decision}"
             record = record.model_copy(
                 update={
                     "status": final_status,
@@ -357,11 +420,12 @@ class RetrainScheduler:
                     "finished_at": _utc_now(),
                 }
             )
-            self._store.save_retrain_run(record)
+            self._store.save_retrain_run(record, model=model)
         except Exception as exc:
             record = record.model_copy(
                 update={
                     "status": "failed",
+                    "promotion_decision": None,
                     "error_message": str(exc),
                     "finished_at": _utc_now(),
                 }
@@ -369,9 +433,15 @@ class RetrainScheduler:
             self._store.save_retrain_run(record)
 
         if schedule is not None:
-            next_run = compute_next_run_at(
-                schedule.interval_type, schedule.interval_value, after=run_ts
-            )
+            try:
+                schedule = self._store.get_schedule(schedule.schedule_id)
+            except KeyError:
+                return record
+            next_run = None
+            if trigger == "scheduled" and schedule.next_run_at and schedule.next_run_at <= run_ts:
+                next_run = compute_next_run_at(
+                    schedule.interval_type, schedule.interval_value, after=run_ts
+                )
             self._store.update_schedule(
                 schedule.schedule_id,
                 RetrainScheduleUpdate(),
@@ -385,15 +455,19 @@ class RetrainScheduler:
         """Run every schedule currently due as of ``now``."""
         ref = (now or _utc_now()).astimezone(UTC)
         runs: list[RetrainRunRecord] = []
-        for sched in self.get_due_schedules(ref):
-            runs.append(
-                self.trigger_run(
-                    schedule_id=sched.schedule_id,
-                    trigger="scheduled",
-                    data_cutoff_date=ref.date(),
-                    now=ref,
-                )
-            )
+        try:
+            with self._lock:
+                for sched in self.get_due_schedules(ref):
+                    runs.append(
+                        self._execute(
+                            schedule_id=sched.schedule_id,
+                            trigger="scheduled",
+                            data_cutoff_date=ref.date(),
+                            now=ref,
+                        )
+                    )
+        except Timeout:
+            logging.getLogger(__name__).info("Training active, retrying due schedules next poll")
         return runs
 
     async def _background_loop(self, poll_interval_seconds: int) -> None:
@@ -402,7 +476,7 @@ class RetrainScheduler:
             try:
                 await asyncio.to_thread(self.run_due_schedules)
             except Exception:
-                pass
+                logging.getLogger(__name__).exception("Scheduled retraining failed")
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._stop_event.wait(), timeout=poll_interval_seconds)
 
@@ -410,6 +484,8 @@ class RetrainScheduler:
         """Start the non-blocking FastAPI lifespan scheduler loop."""
         if self._bg_task is not None and not self._bg_task.done():
             return
+        with contextlib.suppress(Timeout), self._lock:
+            self._store.interrupt_stale_runs()
         self._stop_event = asyncio.Event()
         self._bg_task = asyncio.create_task(self._background_loop(poll_interval_seconds))
 
@@ -418,7 +494,6 @@ class RetrainScheduler:
         if self._stop_event is not None:
             self._stop_event.set()
         if self._bg_task is not None:
-            self._bg_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._bg_task
             self._bg_task = None

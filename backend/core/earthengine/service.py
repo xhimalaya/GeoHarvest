@@ -322,6 +322,7 @@ class EarthEngineService:
         destination_dir: Optional[str] = None,
         scale: float = 30.0,
         crs: str = "EPSG:4326",
+        allow_simulation: bool = True,
     ) -> Dict[str, Any]:
         """
         Clips the Earth Engine asset to the AOI, generates a GeoTIFF download URL,
@@ -340,6 +341,8 @@ class EarthEngineService:
 
         status = ee_auth_manager.get_status()
         if not status.get("initialized") or not check_ee_available():
+            if not allow_simulation:
+                raise RuntimeError("Connect Google Earth Engine before downloading this source.")
             import numpy as np
             import rasterio
             from rasterio.transform import from_bounds

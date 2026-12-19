@@ -9,6 +9,7 @@ from geoharvest_ai.ops.scheduler import (
 )
 from geoharvest_ai.ops.schemas import (
     AccuracySummary,
+    DatasetPurpose,
     DataSourceBase,
     DataSourceConfig,
     DataSourceCoverageStatus,
@@ -17,7 +18,14 @@ from geoharvest_ai.ops.schemas import (
     DataSourceUpdate,
     DownloadVersionState,
     DownloadVersionSummary,
+    FieldCubeComparisonPoint,
+    FieldCubeComparisonResult,
+    FieldDatasetRecord,
+    FieldObservationRecord,
+    FieldPurposeAuditRecord,
     FreshnessStatus,
+    ObservatoryAOIOption,
+    ObservatoryAOIState,
     PredictionCreate,
     PredictionRecord,
     QueryAuditCreate,
@@ -31,7 +39,7 @@ from geoharvest_ai.ops.schemas import (
     RetrainTrigger,
     VerificationStatus,
 )
-from geoharvest_ai.ops.store import ObservatoryStore
+from geoharvest_ai.ops.store import ObservatoryStore, compare_field_against_cube
 
 __all__ = [
     "AccuracySummary",
@@ -41,10 +49,18 @@ __all__ = [
     "DataSourceCreate",
     "DataSourceProvider",
     "DataSourceUpdate",
+    "DatasetPurpose",
     "DownloadDispatcher",
     "DownloadVersionState",
     "DownloadVersionSummary",
+    "FieldCubeComparisonPoint",
+    "FieldCubeComparisonResult",
+    "FieldDatasetRecord",
+    "FieldObservationRecord",
+    "FieldPurposeAuditRecord",
     "FreshnessStatus",
+    "ObservatoryAOIOption",
+    "ObservatoryAOIState",
     "ObservatoryStore",
     "PredictionCreate",
     "PredictionRecord",
@@ -60,6 +76,7 @@ __all__ = [
     "RetrainTrigger",
     "TrainingRunner",
     "VerificationStatus",
+    "compare_field_against_cube",
     "compute_next_run_at",
     "evaluate_champion_challenger",
 ]

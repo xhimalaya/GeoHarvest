@@ -42,6 +42,7 @@ networkx>=3.3.0
 pillow>=10.4.0
 owslib>=0.31.0
 lxml>=5.2.0
+scikit-learn
 
 # STAC (SpatioTemporal Asset Catalog) & Scientific Data Ecosystems
 pystac>=1.10.0

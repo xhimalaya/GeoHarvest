@@ -15,20 +15,35 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from geoharvest_ai.contracts.schemas import SpatialSupportType
+from geoharvest_ai.contracts.spatial import check_spatial_support_compatibility
 from geoharvest_ai.data.cube import (
     ANOMALY_VAR_MAP,
     CORE_VARIABLES,
     compute_standardized_anomalies,
     open_cube_zarr_v3,
 )
+from geoharvest_ai.data.field_ingest import (
+    CANONICAL_PARAMETERS,
+    FieldParseReport,
+    infer_ladakh_subregion,
+    normalize_timestamp_utc,
+)
 from geoharvest_ai.knowledge.ontology import PhysicalKnowledgeGraph
 from geoharvest_ai.ops.schemas import (
     AccuracySummary,
+    AlgorithmEvent,
+    DatasetPurpose,
     DataSourceConfig,
     DataSourceCoverageStatus,
     DataSourceCreate,
     DataSourceUpdate,
     DownloadVersionSummary,
+    FieldCubeComparisonPoint,
+    FieldCubeComparisonResult,
+    FieldDatasetRecord,
+    FieldObservationRecord,
+    FieldPurposeAuditRecord,
     FreshnessStatus,
     PredictionCreate,
     PredictionRecord,
@@ -40,10 +55,34 @@ from geoharvest_ai.ops.schemas import (
     RetrainScheduleUpdate,
 )
 
+_VALID_DATASET_PURPOSES: frozenset[str] = frozenset(
+    {"training", "calibration", "validation", "analysis_only"}
+)
+
 _TARGET_ALIAS_TO_PHYSICAL: dict[str, str] = {
     "snow_cover_anomaly": "snow_cover_pct",
     "lst_anomaly": "lst_c",
 }
+
+
+def _normalize_utc_bound(
+    val: str | datetime | date | None, *, end_of_day: bool = False
+) -> str | None:
+    """Normalize a UTC filter boundary to canonical ``YYYY-MM-DDTHH:MM:SSZ``."""
+    if val is None:
+        return None
+    if isinstance(val, datetime):
+        dt = val.astimezone(UTC) if val.tzinfo is not None else val.replace(tzinfo=UTC)
+        return dt.replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
+    if isinstance(val, date):
+        suffix = "T23:59:59Z" if end_of_day else "T00:00:00Z"
+        return f"{val.isoformat()}{suffix}"
+    text = str(val).strip()
+    if len(text) == 10 and text[4] == "-" and text[7] == "-":
+        suffix = "T23:59:59Z" if end_of_day else "T00:00:00Z"
+        return f"{text}{suffix}"
+    iso_utc, _ = normalize_timestamp_utc(text, "UTC")
+    return iso_utc
 
 
 def _utc_now() -> datetime:
@@ -80,6 +119,7 @@ class ObservatoryStore:
         seed_path: Path | str | None = "configs/data_sources.yaml",
         ontology_path: Path | str | None = "configs/physical_ontology.yaml",
     ) -> None:
+        self.ontology_path = Path(ontology_path or "configs/physical_ontology.yaml")
         self._db_path = Path(db_path)
         self._db_path.parent.mkdir(parents=True, exist_ok=True)
         self._seed_path = Path(seed_path) if seed_path is not None else None
@@ -112,6 +152,12 @@ class ObservatoryStore:
         with self._connect() as conn:
             conn.executescript(
                 """
+                CREATE TABLE IF NOT EXISTS observatory_settings (key TEXT PRIMARY KEY);
+                CREATE TABLE IF NOT EXISTS observatory_kv (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS data_sources (
                     source_id TEXT PRIMARY KEY,
                     name TEXT NOT NULL,
@@ -150,6 +196,16 @@ class ObservatoryStore:
                     updated_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS algorithm_events (
+                    seq INTEGER PRIMARY KEY, run_id TEXT NOT NULL,
+                    recorded_at TEXT NOT NULL, payload TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS algorithm_run ON algorithm_events(run_id, seq);
+                CREATE TABLE IF NOT EXISTS retrain_models (
+                    run_id TEXT PRIMARY KEY,
+                    scope TEXT NOT NULL,
+                    model_json TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS retrain_runs (
                     run_id TEXT PRIMARY KEY,
                     schedule_id TEXT,
@@ -200,18 +256,169 @@ class ObservatoryStore:
                     prediction_ids_json TEXT NOT NULL DEFAULT '[]',
                     verification_summary_json TEXT NOT NULL DEFAULT '{}'
                 );
+
+                CREATE TABLE IF NOT EXISTS field_datasets (
+                    dataset_id TEXT PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    instrument_type TEXT NOT NULL,
+                    purpose TEXT NOT NULL CHECK (
+                        purpose IN ('training', 'calibration', 'validation', 'analysis_only')
+                    ),
+                    support_type TEXT NOT NULL DEFAULT 'point_aws',
+                    subregion_hint TEXT,
+                    default_timezone TEXT NOT NULL,
+                    timezone_confirmed INTEGER NOT NULL DEFAULT 0,
+                    row_count INTEGER NOT NULL DEFAULT 0,
+                    valid_row_count INTEGER NOT NULL DEFAULT 0,
+                    flagged_row_count INTEGER NOT NULL DEFAULT 0,
+                    duplicate_count INTEGER NOT NULL DEFAULT 0,
+                    date_start_utc TEXT,
+                    date_end_utc TEXT,
+                    parameters_json TEXT NOT NULL DEFAULT '[]',
+                    summary_json TEXT NOT NULL DEFAULT '{}',
+                    purpose_locked INTEGER NOT NULL DEFAULT 0,
+                    linked_source_id TEXT,
+                    created_at TEXT NOT NULL,
+                    archived INTEGER NOT NULL DEFAULT 0
+                );
+
+                CREATE TABLE IF NOT EXISTS field_observations (
+                    obs_id TEXT PRIMARY KEY,
+                    dataset_id TEXT NOT NULL,
+                    station_id TEXT NOT NULL,
+                    observed_at_utc TEXT NOT NULL,
+                    parameter TEXT NOT NULL,
+                    raw_value TEXT NOT NULL,
+                    raw_unit TEXT,
+                    standard_value REAL,
+                    standard_unit TEXT NOT NULL,
+                    categorical_value TEXT,
+                    latitude REAL,
+                    longitude REAL,
+                    elevation_m REAL,
+                    subregion TEXT,
+                    qc_status TEXT NOT NULL CHECK (qc_status IN ('valid', 'warning', 'invalid')),
+                    qc_flags_json TEXT NOT NULL DEFAULT '[]',
+                    is_duplicate INTEGER NOT NULL DEFAULT 0,
+                    FOREIGN KEY (dataset_id) REFERENCES field_datasets(dataset_id)
+                        ON DELETE CASCADE
+                );
+                CREATE INDEX IF NOT EXISTS idx_field_obs_dedup
+                    ON field_observations(dataset_id, station_id, observed_at_utc, parameter);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_field_obs_unique_nondup
+                    ON field_observations(dataset_id, station_id, observed_at_utc, parameter)
+                    WHERE is_duplicate = 0;
+                CREATE INDEX IF NOT EXISTS idx_field_obs_query
+                    ON field_observations(parameter, observed_at_utc, station_id);
+
+                CREATE TABLE IF NOT EXISTS field_purpose_audit (
+                    audit_id TEXT PRIMARY KEY,
+                    dataset_id TEXT NOT NULL,
+                    old_purpose TEXT NOT NULL,
+                    new_purpose TEXT NOT NULL,
+                    reason TEXT NOT NULL,
+                    changed_at TEXT NOT NULL
+                );
                 """
             )
 
-    def _seed_default_sources_if_empty(self, seed_path: Path) -> None:
+    def get_setting(self, key: str, default: str | None = None) -> str | None:
+        """Read a string value from ``observatory_kv``."""
         with self._connect() as conn:
-            count = int(conn.execute("SELECT COUNT(*) FROM data_sources").fetchone()[0])
-            if count > 0:
-                return
+            row = conn.execute(
+                "SELECT value FROM observatory_kv WHERE key = ?", (key,)
+            ).fetchone()
+        if row is None:
+            return default
+        return str(row["value"])
+
+    def set_setting(self, key: str, value: str) -> str:
+        """Persist a string value in ``observatory_kv``."""
+        now_iso = _utc_now().isoformat()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO observatory_kv (key, value, updated_at)
+                VALUES (?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET
+                    value = excluded.value,
+                    updated_at = excluded.updated_at
+                """,
+                (key, value, now_iso),
+            )
+        return value
+
+    def get_active_aoi_id(self, default: str = "default_ladakh") -> str:
+        """Return the currently selected Observatory AOI identifier."""
+        val = self.get_setting("active_aoi_id")
+        return val.strip() if val and val.strip() else default
+
+    def set_active_aoi_id(self, aoi_id: str) -> str:
+        """Persist the active Observatory AOI identifier."""
+        cleaned = aoi_id.strip()
+        if not cleaned:
+            raise ValueError("aoi_id must be non-empty")
+        return self.set_setting("active_aoi_id", cleaned)
+
+    def _seed_default_sources_if_empty(self, seed_path: Path) -> None:
         raw = yaml.safe_load(seed_path.read_text(encoding="utf-8")) or {}
-        for item in raw.get("sources", []):
-            payload = DataSourceCreate.model_validate(item)
-            self.create_source(payload)
+        yaml_version = str(raw.get("version") or "1.0.0")
+        stored_version = self.get_setting("catalog_version")
+        if stored_version == yaml_version:
+            return
+
+        with self._connect() as conn:
+            initialized = (
+                conn.execute(
+                    "SELECT 1 FROM observatory_settings WHERE key='catalog_initialized'"
+                ).fetchone()
+                is not None
+            )
+            existing_rows = conn.execute(
+                "SELECT source_id, extra_params_json FROM data_sources"
+            ).fetchall()
+
+        existing_map: dict[str, dict[str, Any]] = {
+            str(r["source_id"]): json.loads(r["extra_params_json"] or "{}")
+            for r in existing_rows
+        }
+
+        if not initialized and not existing_map:
+            for item in raw.get("sources", []):
+                payload = DataSourceCreate.model_validate(item)
+                self.create_source(payload)
+        else:
+            # Non-destructive catalog version upgrade: add missing entries and enrich
+            # missing metadata keys in extra_params without overwriting user edits.
+            now_iso = _utc_now().isoformat()
+            for item in raw.get("sources", []):
+                payload = DataSourceCreate.model_validate(item)
+                if payload.source_id not in existing_map:
+                    self.create_source(payload)
+                    continue
+                current_extra = dict(existing_map[payload.source_id])
+                merged = dict(current_extra)
+                changed = False
+                for k, v in payload.extra_params.items():
+                    if k not in merged:
+                        merged[k] = v
+                        changed = True
+                if changed:
+                    with self._connect() as conn:
+                        conn.execute(
+                            """
+                            UPDATE data_sources
+                            SET extra_params_json = ?, updated_at = ?
+                            WHERE source_id = ?
+                            """,
+                            (json.dumps(merged), now_iso, payload.source_id),
+                        )
+
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO observatory_settings VALUES ('catalog_initialized')"
+            )
+        self.set_setting("catalog_version", yaml_version)
 
     # ------------------------------------------------------------------
     # Data Sources CRUD
@@ -362,6 +569,9 @@ class ObservatoryStore:
                 versions = json.loads(row["dataset_versions_used_json"])
                 if source_id in versions:
                     return True
+            for model in conn.execute("SELECT model_json FROM retrain_models"):
+                if any(src["source_id"] == source_id for src in json.loads(model[0])["sources"]):
+                    return True
             queries = conn.execute("SELECT data_sources_used_json FROM query_audit_logs").fetchall()
             for row in queries:
                 used = json.loads(row["data_sources_used_json"])
@@ -452,21 +662,38 @@ class ObservatoryStore:
             onto_vars = [v for v in src.variables if v in self._ontology_vars]
             aux_vars = [v for v in src.variables if v not in self._ontology_vars]
 
-            matched_cov = [probed[v] for v in src.variables if v in probed]
-            starts = [c["local_start_date"] for c in matched_cov if c["local_start_date"]]
-            ends = [c["local_end_date"] for c in matched_cov if c["local_end_date"]]
-            local_start = min(starts) if starts else None
-            local_end = max(ends) if ends else None
-            missing_frac = (
-                round(float(np.mean([c["missing_fraction"] for c in matched_cov])), 6)
-                if matched_cov
-                else None
-            )
-            latest_qc_score = (
-                round(max(0.0, min(1.0, 1.0 - 0.5 * missing_frac)), 4)
-                if missing_frac is not None
-                else None
-            )
+            local_start: date | None = None
+            local_end: date | None = None
+            missing_frac: float | None = None
+            latest_qc_score: float | None = None
+            if src.provider == "field_observation":
+                local_start = src.archive_start_date
+                local_end = src.archive_end_date or src.archive_start_date
+                total_r = int(src.extra_params.get("row_count") or 0)
+                valid_r = int(src.extra_params.get("valid_row_count") or 0)
+                flagged_r = int(src.extra_params.get("flagged_row_count") or 0)
+                missing_frac = (
+                    round(max(0.0, min(1.0, flagged_r / total_r)), 6) if total_r > 0 else 0.0
+                )
+                latest_qc_score = (
+                    round(max(0.0, min(1.0, valid_r / total_r)), 4) if total_r > 0 else 1.0
+                )
+            else:
+                matched_cov = [probed[v] for v in src.variables if v in probed]
+                starts = [c["local_start_date"] for c in matched_cov if c["local_start_date"]]
+                ends = [c["local_end_date"] for c in matched_cov if c["local_end_date"]]
+                local_start = min(starts) if starts else None
+                local_end = max(ends) if ends else None
+                missing_frac = (
+                    round(float(np.mean([c["missing_fraction"] for c in matched_cov])), 6)
+                    if matched_cov
+                    else None
+                )
+                latest_qc_score = (
+                    round(max(0.0, min(1.0, 1.0 - 0.5 * missing_frac)), 4)
+                    if missing_frac is not None
+                    else None
+                )
 
             src_downloads = dl_by_source.get(src.source_id, [])
             active_jobs = [d for d in src_downloads if d.status in ("queued", "downloading")]
@@ -652,7 +879,61 @@ class ObservatoryStore:
             error_message=row["error_message"],
         )
 
-    def save_retrain_run(self, record: RetrainRunRecord) -> RetrainRunRecord:
+    def interrupt_stale_runs(self) -> None:
+        """Called under the exclusive training lock on application startup."""
+        with self._connect() as conn:
+            conn.execute(
+                """
+                UPDATE retrain_runs SET status='failed', finished_at=?,
+                    error_message='Interrupted before retraining completed'
+                WHERE finished_at IS NULL AND status IN
+                    ('queued','downloading_data','training','evaluating')
+            """,
+                (_utc_now().isoformat(),),
+            )
+
+    def champion_model(self, scope: str) -> dict[str, Any] | None:
+        """Return only a previously committed promotion in this target/lead scope."""
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT model_json FROM retrain_models m JOIN retrain_runs r USING(run_id)
+                WHERE m.scope = ? AND r.status = 'promoted' ORDER BY m.rowid DESC LIMIT 1
+            """,
+                (scope,),
+            ).fetchone()
+        return dict(json.loads(row[0])) if row else None
+
+    def run_model(self, run_id: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT model_json FROM retrain_models WHERE run_id=?", (run_id,)
+            ).fetchone()
+        if not row:
+            raise KeyError("No fitted model for this run")
+        return dict(json.loads(row[0]))
+
+    def log_algorithms(self, run_id: str, events: Sequence[AlgorithmEvent]) -> None:
+        """Commit one reporting interval so readers never see a partially scored fold."""
+        stamp = datetime.now(UTC).isoformat()
+        with self._connect() as conn:
+            conn.executemany(
+                "INSERT INTO algorithm_events(run_id, recorded_at, payload) VALUES (?,?,?)",
+                [(run_id, stamp, event.model_dump_json()) for event in events],
+            )
+
+    def algorithm_events(self, run_id: str, after: int = 0) -> list[dict[str, Any]]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT seq, recorded_at, payload FROM algorithm_events "
+                "WHERE run_id=? AND seq>? ORDER BY seq LIMIT 2000",
+                (run_id, after),
+            ).fetchall()
+        return [dict(seq=r[0], at=r[1], **json.loads(r[2])) for r in rows]
+
+    def save_retrain_run(
+        self, record: RetrainRunRecord, *, model: dict[str, Any] | None = None
+    ) -> RetrainRunRecord:
         """Insert or update a retraining run audit record."""
         with self._connect() as conn:
             conn.execute(
@@ -686,13 +967,34 @@ class ObservatoryStore:
                     record.error_message,
                 ),
             )
+            stage = {
+                "queued": "scheduler",
+                "downloading_data": "sync",
+                "training": "cube",
+                "evaluating": "metrics",
+                "failed": "scheduler",
+            }.get(record.status, "gate")
+            event = AlgorithmEvent(
+                node=stage,
+                message=record.error_message or record.promotion_decision or record.status,
+                synthetic=model.get("synthetic") if model else None,
+            )
+            conn.execute(
+                "INSERT INTO algorithm_events(run_id, recorded_at, payload) VALUES (?,?,?)",
+                (record.run_id, datetime.now(UTC).isoformat(), event.model_dump_json()),
+            )
+            if model is not None:
+                conn.execute(
+                    "INSERT INTO retrain_models VALUES (?, ?, ?)",
+                    (record.run_id, model["scope"], json.dumps(model, allow_nan=False)),
+                )
         return record
 
     def list_retrain_runs(self, *, limit: int = 50) -> list[RetrainRunRecord]:
         """Return retraining runs ordered newest first."""
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM retrain_runs ORDER BY started_at DESC LIMIT ?", (limit,)
+                "SELECT * FROM retrain_runs ORDER BY started_at DESC, rowid DESC LIMIT ?", (limit,)
             ).fetchall()
         return [self._row_to_run(r) for r in rows]
 
@@ -1083,5 +1385,817 @@ class ObservatoryStore:
                 ).fetchall()
         return [self._row_to_query(r) for r in rows]
 
+    # ------------------------------------------------------------------
+    # Field & Physical Observations Store + 4-Purpose Anti-Leakage Lock
+    # ------------------------------------------------------------------
 
-__all__ = ["ObservatoryStore"]
+    @staticmethod
+    def _row_to_field_dataset(row: sqlite3.Row) -> FieldDatasetRecord:
+        summary = json.loads(row["summary_json"] or "{}")
+        stations_raw = summary.get("stations")
+        stations = (
+            [str(s) for s in stations_raw]
+            if isinstance(stations_raw, list)
+            else []
+        )
+        return FieldDatasetRecord(
+            dataset_id=str(row["dataset_id"]),
+            name=str(row["name"]),
+            instrument_type=row["instrument_type"],
+            purpose=row["purpose"],
+            support_type=row["support_type"],
+            subregion_hint=row["subregion_hint"],
+            default_timezone=str(row["default_timezone"]),
+            timezone_confirmed=bool(row["timezone_confirmed"]),
+            row_count=int(row["row_count"]),
+            valid_row_count=int(row["valid_row_count"]),
+            flagged_row_count=int(row["flagged_row_count"]),
+            duplicate_count=int(row["duplicate_count"]),
+            date_start_utc=row["date_start_utc"],
+            date_end_utc=row["date_end_utc"],
+            parameters=json.loads(row["parameters_json"] or "[]"),
+            stations=stations,
+            summary=summary,
+            purpose_locked=bool(row["purpose_locked"]),
+            linked_source_id=row["linked_source_id"],
+            created_at=datetime.fromisoformat(str(row["created_at"])),
+            archived=bool(row["archived"]),
+        )
+
+    @staticmethod
+    def _row_to_field_observation(row: sqlite3.Row) -> FieldObservationRecord:
+        return FieldObservationRecord(
+            obs_id=str(row["obs_id"]),
+            dataset_id=str(row["dataset_id"]),
+            purpose=row["purpose"],
+            station_id=str(row["station_id"]),
+            observed_at_utc=str(row["observed_at_utc"]),
+            parameter=str(row["parameter"]),
+            raw_value=str(row["raw_value"]),
+            raw_unit=row["raw_unit"],
+            standard_value=(
+                float(row["standard_value"]) if row["standard_value"] is not None else None
+            ),
+            standard_unit=str(row["standard_unit"]),
+            categorical_value=row["categorical_value"],
+            latitude=float(row["latitude"]) if row["latitude"] is not None else None,
+            longitude=float(row["longitude"]) if row["longitude"] is not None else None,
+            elevation_m=float(row["elevation_m"]) if row["elevation_m"] is not None else None,
+            subregion=row["subregion"],
+            qc_status=row["qc_status"],
+            qc_flags=json.loads(row["qc_flags_json"] or "[]"),
+            is_duplicate=bool(row["is_duplicate"]),
+        )
+
+    @staticmethod
+    def _row_to_purpose_audit(row: sqlite3.Row) -> FieldPurposeAuditRecord:
+        return FieldPurposeAuditRecord(
+            audit_id=str(row["audit_id"]),
+            dataset_id=str(row["dataset_id"]),
+            old_purpose=row["old_purpose"],
+            new_purpose=row["new_purpose"],
+            reason=str(row["reason"]),
+            changed_at=datetime.fromisoformat(str(row["changed_at"])),
+        )
+
+    def get_existing_field_observation_keys(
+        self, *, include_archived: bool = False
+    ) -> set[tuple[str, str, str]]:
+        """Return ``(station_id_lower, observed_at_utc, parameter)`` keys for duplicate audits."""
+        where = "" if include_archived else "WHERE d.archived = 0 AND o.is_duplicate = 0"
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT LOWER(o.station_id) AS st, o.observed_at_utc, o.parameter
+                FROM field_observations o
+                JOIN field_datasets d ON o.dataset_id = d.dataset_id
+                {where}
+                """
+            ).fetchall()
+        return {(str(r["st"]), str(r["observed_at_utc"]), str(r["parameter"])) for r in rows}
+
+    def ingest_field_dataset(
+        self,
+        *,
+        name: str,
+        purpose: DatasetPurpose,
+        report: FieldParseReport,
+        support_type: SpatialSupportType = "point_aws",
+        subregion_hint: str | None = None,
+        quarantine_invalid: bool = False,
+        skip_duplicates: bool = True,
+        dataset_id: str | None = None,
+    ) -> FieldDatasetRecord:
+        """Persist a reviewed ``FieldParseReport`` and auto-register its Observatory DataSource."""
+        cleaned_name = name.strip()
+        if not cleaned_name:
+            raise ValueError("Dataset name must be non-empty.")
+        if purpose not in _VALID_DATASET_PURPOSES:
+            raise ValueError(f"Unsupported dataset purpose: {purpose!r}")
+        if report.timezone_assumed_requires_confirmation:
+            raise ValueError(
+                "Cannot ingest offset-naive timestamps without explicit timezone confirmation "
+                "(timezone_confirmed=True)."
+            )
+        if report.blocking_errors:
+            raise ValueError(
+                "Cannot ingest field dataset with unresolved blocking errors: "
+                + "; ".join(report.blocking_errors)
+            )
+        if report.invalid_count > 0 and not quarantine_invalid:
+            raise ValueError(
+                f"Detected {report.invalid_count} invalid measurement(s); review values or "
+                "enable quarantine_invalid=True to commit while quarantining invalid rows."
+            )
+
+        rows_to_store = [
+            obs for obs in report.observations if not (skip_duplicates and obs.is_duplicate)
+        ]
+        if not rows_to_store:
+            raise ValueError("No non-duplicate observations available to ingest.")
+
+        ds_id = dataset_id or f"fld_{uuid.uuid4().hex[:10]}"
+        linked_source_id = f"field_{ds_id}"
+        now = _utc_now()
+
+        valid_cnt = sum(1 for o in rows_to_store if o.qc_status == "valid")
+        flagged_cnt = sum(1 for o in rows_to_store if o.qc_status != "valid")
+        dup_cnt = int(report.duplicate_count)
+        params_list = sorted({o.parameter for o in rows_to_store})
+        stations_list = sorted({o.station_id for o in rows_to_store})
+        times_sorted = sorted(o.observed_at_utc for o in rows_to_store)
+        date_start_utc = times_sorted[0]
+        date_end_utc = times_sorted[-1]
+
+        summary_payload: dict[str, Any] = {
+            "stations": stations_list,
+            "parameters": {
+                k: v.model_dump(mode="json") for k, v in report.summary_stats.items()
+            },
+            "unit_conversions": list(report.unit_conversions),
+            "warnings": list(report.warnings),
+            "detected_format": report.detected_format,
+            "quarantined_invalid": quarantine_invalid,
+        }
+
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO field_datasets (
+                    dataset_id, name, instrument_type, purpose, support_type, subregion_hint,
+                    default_timezone, timezone_confirmed, row_count, valid_row_count,
+                    flagged_row_count, duplicate_count, date_start_utc, date_end_utc,
+                    parameters_json, summary_json, purpose_locked, linked_source_id,
+                    created_at, archived
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 0)
+                """,
+                (
+                    ds_id,
+                    cleaned_name,
+                    report.instrument_type,
+                    purpose,
+                    support_type,
+                    subregion_hint,
+                    report.default_timezone,
+                    int(report.timezone_confirmed),
+                    len(rows_to_store),
+                    valid_cnt,
+                    flagged_cnt,
+                    dup_cnt,
+                    date_start_utc,
+                    date_end_utc,
+                    json.dumps(params_list),
+                    json.dumps(summary_payload),
+                    linked_source_id,
+                    now.isoformat(),
+                ),
+            )
+            conn.executemany(
+                """
+                INSERT INTO field_observations (
+                    obs_id, dataset_id, station_id, observed_at_utc, parameter,
+                    raw_value, raw_unit, standard_value, standard_unit, categorical_value,
+                    latitude, longitude, elevation_m, subregion, qc_status,
+                    qc_flags_json, is_duplicate
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                [
+                    (
+                        f"obs_{uuid.uuid4().hex[:12]}",
+                        ds_id,
+                        obs.station_id,
+                        obs.observed_at_utc,
+                        obs.parameter,
+                        obs.raw_value,
+                        obs.raw_unit,
+                        obs.standard_value,
+                        obs.standard_unit,
+                        obs.categorical_value,
+                        obs.latitude,
+                        obs.longitude,
+                        obs.elevation_m,
+                        obs.subregion or subregion_hint,
+                        obs.qc_status,
+                        json.dumps(obs.qc_flags),
+                        int(obs.is_duplicate),
+                    )
+                    for obs in rows_to_store
+                ],
+            )
+
+        # Auto-register or update linked Observatory DataSource (first-class ground source)
+        start_dt = date.fromisoformat(date_start_utc[:10])
+        end_dt = date.fromisoformat(date_end_utc[:10])
+        source_extra: dict[str, Any] = {
+            "category": "ground_observations",
+            "field_dataset_id": ds_id,
+            "instrument_type": report.instrument_type,
+            "purpose": purpose,
+            "support_type": support_type,
+            "stations": stations_list,
+            "row_count": len(rows_to_store),
+            "valid_row_count": valid_cnt,
+            "flagged_row_count": flagged_cnt,
+        }
+        try:
+            self.get_source(linked_source_id)
+            self.update_source(
+                linked_source_id,
+                DataSourceUpdate(
+                    name=f"{cleaned_name} [{report.instrument_type} · {purpose}]",
+                    variables=params_list,
+                    archive_start_date=start_dt,
+                    archive_end_date=end_dt,
+                    requires_spatial_aggregation=True,
+                    extra_params=source_extra,
+                ),
+            )
+        except KeyError:
+            self.create_source(
+                DataSourceCreate(
+                    source_id=linked_source_id,
+                    name=f"{cleaned_name} [{report.instrument_type} · {purpose}]",
+                    provider="field_observation",
+                    asset_id=f"field_dataset://{ds_id}",
+                    variables=params_list,
+                    band_mapping={p: CANONICAL_PARAMETERS[p].canonical_unit for p in params_list},
+                    spatial_resolution=support_type,
+                    temporal_cadence="field_observation",
+                    archive_start_date=start_dt,
+                    archive_end_date=end_dt,
+                    latency_days=0,
+                    aoi_default="default_ladakh",
+                    enabled=True,
+                    requires_spatial_aggregation=True,
+                    extra_params=source_extra,
+                )
+            )
+
+        return self.get_field_dataset(ds_id)
+
+    def list_field_datasets(
+        self,
+        *,
+        purpose: DatasetPurpose | None = None,
+        include_archived: bool = False,
+    ) -> list[FieldDatasetRecord]:
+        """List persisted physical/field datasets ordered newest first."""
+        clauses: list[str] = []
+        params: list[Any] = []
+        if not include_archived:
+            clauses.append("archived = 0")
+        if purpose is not None:
+            if purpose not in _VALID_DATASET_PURPOSES:
+                raise ValueError(f"Unsupported dataset purpose: {purpose!r}")
+            clauses.append("purpose = ?")
+            params.append(purpose)
+        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT * FROM field_datasets {where} ORDER BY created_at DESC, dataset_id ASC",
+                params,
+            ).fetchall()
+        return [self._row_to_field_dataset(r) for r in rows]
+
+    def get_field_dataset(self, dataset_id: str) -> FieldDatasetRecord:
+        """Fetch one persisted field dataset by ID or raise ``KeyError``."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT * FROM field_datasets WHERE dataset_id = ?", (dataset_id,)
+            ).fetchone()
+        if row is None:
+            raise KeyError(f"Unknown field dataset: {dataset_id!r}")
+        return self._row_to_field_dataset(row)
+
+    def lock_field_dataset_purpose(self, dataset_id: str) -> FieldDatasetRecord:
+        """Mark a dataset's purpose as locked (e.g., once used in verification runs)."""
+        self.get_field_dataset(dataset_id)
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE field_datasets SET purpose_locked = 1 WHERE dataset_id = ?",
+                (dataset_id,),
+            )
+        return self.get_field_dataset(dataset_id)
+
+    def update_field_dataset_purpose(
+        self,
+        dataset_id: str,
+        new_purpose: DatasetPurpose,
+        *,
+        reason: str = "",
+        force_unlock: bool = False,
+    ) -> tuple[FieldDatasetRecord, FieldPurposeAuditRecord]:
+        """Change a dataset's purpose with strict audit logging and validation-lock guard."""
+        if new_purpose not in _VALID_DATASET_PURPOSES:
+            raise ValueError(f"Unsupported dataset purpose: {new_purpose!r}")
+        existing = self.get_field_dataset(dataset_id)
+        if existing.purpose == "validation" and existing.purpose_locked:
+            if not force_unlock or not reason.strip():
+                raise ValueError(
+                    f"Validation dataset {dataset_id!r} is locked after verification usage; "
+                    "explicit force_unlock=True and a non-empty audit reason are required."
+                )
+
+        now = _utc_now()
+        audit_id = f"paud_{uuid.uuid4().hex[:10]}"
+        audit_reason = reason.strip() or f"Purpose updated {existing.purpose} -> {new_purpose}"
+
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE field_datasets SET purpose = ? WHERE dataset_id = ?",
+                (new_purpose, dataset_id),
+            )
+            conn.execute(
+                """
+                INSERT INTO field_purpose_audit (
+                    audit_id, dataset_id, old_purpose, new_purpose, reason, changed_at
+                ) VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    audit_id,
+                    dataset_id,
+                    existing.purpose,
+                    new_purpose,
+                    audit_reason,
+                    now.isoformat(),
+                ),
+            )
+
+        if existing.linked_source_id:
+            try:
+                src = self.get_source(existing.linked_source_id)
+                updated_extra = dict(src.extra_params)
+                updated_extra["purpose"] = new_purpose
+                self.update_source(
+                    existing.linked_source_id,
+                    DataSourceUpdate(
+                        name=f"{existing.name} [{existing.instrument_type} · {new_purpose}]",
+                        extra_params=updated_extra,
+                    ),
+                )
+            except KeyError:
+                pass
+
+        audit = FieldPurposeAuditRecord(
+            audit_id=audit_id,
+            dataset_id=dataset_id,
+            old_purpose=existing.purpose,
+            new_purpose=new_purpose,
+            reason=audit_reason,
+            changed_at=now,
+        )
+        return self.get_field_dataset(dataset_id), audit
+
+    def list_field_purpose_audits(
+        self, dataset_id: str | None = None
+    ) -> list[FieldPurposeAuditRecord]:
+        """List immutable audit records for field dataset purpose updates."""
+        with self._connect() as conn:
+            if dataset_id:
+                rows = conn.execute(
+                    "SELECT * FROM field_purpose_audit WHERE dataset_id = ? "
+                    "ORDER BY changed_at DESC, audit_id ASC",
+                    (dataset_id,),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM field_purpose_audit ORDER BY changed_at DESC, audit_id ASC"
+                ).fetchall()
+        return [self._row_to_purpose_audit(r) for r in rows]
+
+    def delete_field_dataset(
+        self, dataset_id: str, *, archive_only: bool = False
+    ) -> dict[str, str]:
+        """Delete or safely archive a field dataset and its linked Observatory data source."""
+        ds = self.get_field_dataset(dataset_id)
+        should_archive = archive_only or ds.purpose_locked
+        if not should_archive and ds.linked_source_id:
+            should_archive = self._source_is_referenced_in_audit(ds.linked_source_id)
+
+        if should_archive:
+            with self._connect() as conn:
+                conn.execute(
+                    "UPDATE field_datasets SET archived = 1 WHERE dataset_id = ?",
+                    (dataset_id,),
+                )
+            if ds.linked_source_id:
+                try:
+                    self.update_source(ds.linked_source_id, DataSourceUpdate(enabled=False))
+                    with self._connect() as conn:
+                        conn.execute(
+                            "UPDATE data_sources SET archived = 1, enabled = 0 WHERE source_id = ?",
+                            (ds.linked_source_id,),
+                        )
+                except KeyError:
+                    pass
+            return {"dataset_id": dataset_id, "action": "archived"}
+
+        with self._connect() as conn:
+            conn.execute("DELETE FROM field_observations WHERE dataset_id = ?", (dataset_id,))
+            conn.execute("DELETE FROM field_datasets WHERE dataset_id = ?", (dataset_id,))
+        if ds.linked_source_id:
+            try:
+                self.delete_source(ds.linked_source_id)
+            except KeyError:
+                pass
+        return {"dataset_id": dataset_id, "action": "deleted"}
+
+    def query_field_observations(
+        self,
+        allowed_purposes: Sequence[DatasetPurpose],
+        *,
+        parameter: str | None = None,
+        station_id: str | None = None,
+        dataset_id: str | None = None,
+        start_utc: str | datetime | date | None = None,
+        end_utc: str | datetime | date | None = None,
+        valid_only: bool = True,
+        include_duplicates: bool = False,
+        include_archived: bool = False,
+    ) -> list[FieldObservationRecord]:
+        """Query persisted observations strictly filtered to ``allowed_purposes``."""
+        purposes = list(dict.fromkeys(allowed_purposes))
+        if not purposes:
+            raise ValueError("allowed_purposes must be non-empty")
+        for p in purposes:
+            if p not in _VALID_DATASET_PURPOSES:
+                raise ValueError(f"Unsupported dataset purpose in allowed_purposes: {p!r}")
+
+        placeholders = ", ".join("?" for _ in purposes)
+        clauses: list[str] = [f"d.purpose IN ({placeholders})"]
+        params: list[Any] = list(purposes)
+
+        if not include_archived:
+            clauses.append("d.archived = 0")
+        if valid_only:
+            clauses.append("o.qc_status != 'invalid'")
+        if not include_duplicates:
+            clauses.append("o.is_duplicate = 0")
+        if parameter:
+            clauses.append("o.parameter = ?")
+            params.append(parameter)
+        if station_id:
+            clauses.append("o.station_id = ?")
+            params.append(station_id)
+        if dataset_id:
+            clauses.append("o.dataset_id = ?")
+            params.append(dataset_id)
+
+        start_iso = _normalize_utc_bound(start_utc, end_of_day=False)
+        end_iso = _normalize_utc_bound(end_utc, end_of_day=True)
+        if start_iso is not None:
+            clauses.append("o.observed_at_utc >= ?")
+            params.append(start_iso)
+        if end_iso is not None:
+            clauses.append("o.observed_at_utc <= ?")
+            params.append(end_iso)
+
+        where = " AND ".join(clauses)
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT o.*, d.purpose AS purpose
+                FROM field_observations o
+                JOIN field_datasets d ON o.dataset_id = d.dataset_id
+                WHERE {where}
+                ORDER BY o.observed_at_utc ASC, o.station_id ASC, o.parameter ASC, o.obs_id ASC
+                """,
+                params,
+            ).fetchall()
+        return [self._row_to_field_observation(r) for r in rows]
+
+    def get_training_field_observations(
+        self,
+        *,
+        cutoff_utc: str | datetime | date,
+        parameter: str | None = None,
+        station_id: str | None = None,
+        start_utc: str | datetime | date | None = None,
+        valid_only: bool = True,
+    ) -> list[FieldObservationRecord]:
+        """Return ONLY ``purpose='training'`` observations with ``observed_at_utc <= cutoff``."""
+        return self.query_field_observations(
+            ("training",),
+            parameter=parameter,
+            station_id=station_id,
+            start_utc=start_utc,
+            end_utc=cutoff_utc,
+            valid_only=valid_only,
+        )
+
+    def get_calibration_field_observations(
+        self,
+        *,
+        cutoff_utc: str | datetime | date,
+        parameter: str | None = None,
+        station_id: str | None = None,
+        start_utc: str | datetime | date | None = None,
+        valid_only: bool = True,
+    ) -> list[FieldObservationRecord]:
+        """Return ONLY ``purpose='calibration'`` observations with ``observed_at_utc <= cutoff``."""
+        return self.query_field_observations(
+            ("calibration",),
+            parameter=parameter,
+            station_id=station_id,
+            start_utc=start_utc,
+            end_utc=cutoff_utc,
+            valid_only=valid_only,
+        )
+
+    def get_validation_field_observations(
+        self,
+        *,
+        parameter: str | None = None,
+        station_id: str | None = None,
+        start_utc: str | datetime | date | None = None,
+        end_utc: str | datetime | date | None = None,
+        valid_only: bool = True,
+    ) -> list[FieldObservationRecord]:
+        """Return ONLY ``purpose='validation'`` held-out verification observations."""
+        return self.query_field_observations(
+            ("validation",),
+            parameter=parameter,
+            station_id=station_id,
+            start_utc=start_utc,
+            end_utc=end_utc,
+            valid_only=valid_only,
+        )
+
+    def compare_field_against_cube(
+        self,
+        cube_path: Path | str,
+        *,
+        dataset_id: str | None = None,
+        station_id: str | None = None,
+        parameter: str | None = None,
+        subregion: str | None = None,
+        elevation_m: float | None = None,
+        cutoff_utc: str | datetime | date | None = None,
+        aggregated_to_target: bool = True,
+    ) -> FieldCubeComparisonResult:
+        """Compare monthly aggregated field station observations against a Phase 1 Zarr v3 cube."""
+        return compare_field_against_cube(
+            self,
+            cube_path,
+            dataset_id=dataset_id,
+            station_id=station_id,
+            parameter=parameter,
+            subregion=subregion,
+            elevation_m=elevation_m,
+            cutoff_utc=cutoff_utc,
+            aggregated_to_target=aggregated_to_target,
+        )
+
+
+def compare_field_against_cube(
+    store: ObservatoryStore,
+    cube_path: Path | str,
+    *,
+    dataset_id: str | None = None,
+    station_id: str | None = None,
+    parameter: str | None = None,
+    subregion: str | None = None,
+    elevation_m: float | None = None,
+    cutoff_utc: str | datetime | date | None = None,
+    aggregated_to_target: bool = True,
+) -> FieldCubeComparisonResult:
+    """Align monthly field observations against a matched ``(subregion, elevation_band)`` cube.
+
+    Explicitly enforces Phase 1 ``check_spatial_support_compatibility`` and returns bias, RMSE,
+    MAE, Pearson correlation, and monthly paired discrepancy series.
+    """
+    if dataset_id is None and (station_id is None or parameter is None):
+        raise ValueError("Provide dataset_id or both station_id and parameter.")
+
+    path = Path(cube_path)
+    if not path.exists():
+        raise FileNotFoundError(f"Zarr v3 cube not found: {path}")
+
+    dataset: FieldDatasetRecord | None = None
+    obs_support: SpatialSupportType = "point_aws"
+    if dataset_id is not None:
+        dataset = store.get_field_dataset(dataset_id)
+        obs_support = dataset.support_type
+
+    ds = open_cube_zarr_v3(path).load()
+    try:
+        cube_vars = {str(v) for v in ds.data_vars}
+        chosen_param = parameter
+        if chosen_param is None and dataset is not None:
+            for cand in dataset.parameters:
+                if cand in cube_vars:
+                    chosen_param = cand
+                    break
+        if chosen_param is None:
+            raise ValueError(
+                "No overlapping physical parameter found between field dataset and cube "
+                f"(cube variables: {sorted(cube_vars)})."
+            )
+        if chosen_param not in cube_vars:
+            raise ValueError(
+                f"Parameter {chosen_param!r} is not present in cube variables: {sorted(cube_vars)}"
+            )
+
+        all_purposes: tuple[DatasetPurpose, ...] = (
+            ("training", "calibration", "validation", "analysis_only")
+            if dataset is None
+            else (dataset.purpose,)
+        )
+        obs_rows = store.query_field_observations(
+            all_purposes,
+            parameter=chosen_param,
+            station_id=station_id,
+            dataset_id=dataset_id,
+            end_utc=cutoff_utc,
+            valid_only=True,
+        )
+        numeric_obs = [
+            o
+            for o in obs_rows
+            if o.standard_value is not None and math.isfinite(o.standard_value)
+        ]
+        if not numeric_obs:
+            raise ValueError(
+                f"No valid numeric observations found for parameter={chosen_param!r}"
+                + (f", dataset_id={dataset_id!r}" if dataset_id else "")
+                + (f", station_id={station_id!r}" if station_id else "")
+            )
+
+        # Resolve spatial unit match (subregion + elevation_band)
+        lats = [o.latitude for o in numeric_obs if o.latitude is not None]
+        lons = [o.longitude for o in numeric_obs if o.longitude is not None]
+        elevs = [o.elevation_m for o in numeric_obs if o.elevation_m is not None]
+        mean_lat = sum(lats) / len(lats) if lats else None
+        mean_lon = sum(lons) / len(lons) if lons else None
+        eff_elev = elevation_m if elevation_m is not None else (
+            sum(elevs) / len(elevs) if elevs else None
+        )
+
+        obs_subregions = [o.subregion for o in numeric_obs if o.subregion]
+        eff_subregion = (
+            subregion
+            or (obs_subregions[0] if obs_subregions else None)
+            or (dataset.subregion_hint if dataset else None)
+            or infer_ladakh_subregion(
+                station_id=station_id or numeric_obs[0].station_id,
+                latitude=mean_lat,
+                longitude=mean_lon,
+            )
+        )
+
+        unit_ids = [str(u) for u in ds.coords["unit_id"].values]
+        unit_subs = [str(s) for s in ds.coords["subregion"].values]
+        elev_lows = ds.coords["elev_low_m"].to_numpy().astype(np.float64)
+        elev_highs = ds.coords["elev_high_m"].to_numpy().astype(np.float64)
+        c_lats = ds.coords["centroid_lat"].to_numpy().astype(np.float64)
+        c_lons = ds.coords["centroid_lon"].to_numpy().astype(np.float64)
+
+        candidate_idxs = [
+            idx
+            for idx, sub in enumerate(unit_subs)
+            if eff_subregion is not None and sub.lower() == eff_subregion.lower()
+        ]
+        if not candidate_idxs:
+            if mean_lat is not None and mean_lon is not None:
+                dists = (c_lats - mean_lat) ** 2 + (c_lons - mean_lon) ** 2
+                nearest_sub = unit_subs[int(np.argmin(dists))]
+                candidate_idxs = [i for i, s in enumerate(unit_subs) if s == nearest_sub]
+            else:
+                candidate_idxs = list(range(len(unit_ids)))
+
+        if eff_elev is not None:
+            enclosed = [
+                i for i in candidate_idxs if elev_lows[i] <= eff_elev <= elev_highs[i]
+            ]
+            if enclosed:
+                matched_idx = enclosed[0]
+            else:
+                matched_idx = min(
+                    candidate_idxs,
+                    key=lambda i: abs(0.5 * (elev_lows[i] + elev_highs[i]) - eff_elev),
+                )
+        else:
+            # Default to lowest valley elevation band within the matched subregion
+            matched_idx = min(candidate_idxs, key=lambda i: float(elev_lows[i]))
+
+        matched_uid = unit_ids[matched_idx]
+        matched_sub = unit_subs[matched_idx]
+        matched_band = (int(elev_lows[matched_idx]), int(elev_highs[matched_idx]))
+
+        # Enforce Phase 1 spatial support matching law
+        target_support: SpatialSupportType = "elevation_band"
+        compatible, base_support_note = check_spatial_support_compatibility(
+            obs_support,
+            target_support,
+            aggregated_to_target=aggregated_to_target,
+        )
+        unique_stations = sorted({o.station_id for o in numeric_obs})
+        if obs_support == "point_aws" and compatible:
+            support_note = (
+                f"{base_support_note} Aggregated {len(unique_stations)} point station(s) "
+                f"({', '.join(unique_stations[:3])}) to monthly values and matched to "
+                f"{matched_uid} ({matched_sub}, {matched_band[0]}-{matched_band[1]} m); "
+                "point-vs-elevation-band representativeness caveats apply."
+            )
+        else:
+            support_note = base_support_note
+
+        # Aggregate field observations by calendar month (YYYY-MM-01)
+        by_month: dict[str, list[float]] = {}
+        for obs in numeric_obs:
+            month_key = f"{obs.observed_at_utc[:7]}-01"
+            by_month.setdefault(month_key, []).append(float(obs.standard_value or 0.0))
+
+        times = pd.DatetimeIndex(ds.coords["time"].values)
+        cube_by_month = {ts.date().isoformat(): ts for ts in times}
+
+        series: list[FieldCubeComparisonPoint] = []
+        for month_key in sorted(by_month):
+            if month_key not in cube_by_month:
+                continue
+            cube_val = float(
+                ds[chosen_param].sel(time=cube_by_month[month_key], unit_id=matched_uid).item()
+            )
+            if not math.isfinite(cube_val):
+                continue
+            vals = by_month[month_key]
+            # Accumulated precipitation sums over the month; all other variables average
+            agg_val = sum(vals) if chosen_param == "precip_mm" else (sum(vals) / len(vals))
+            diff = agg_val - cube_val
+            series.append(
+                FieldCubeComparisonPoint(
+                    month=month_key,
+                    field_mean=round(agg_val, 6),
+                    field_count=len(vals),
+                    cube_value=round(cube_val, 6),
+                    diff=round(diff, 6),
+                )
+            )
+
+        bias: float | None = None
+        rmse: float | None = None
+        mae: float | None = None
+        corr: float | None = None
+        if series:
+            f_arr = np.array([pt.field_mean for pt in series], dtype=np.float64)
+            c_arr = np.array([pt.cube_value for pt in series], dtype=np.float64)
+            d_arr = f_arr - c_arr
+            bias = round(float(np.mean(d_arr)), 6)
+            mae = round(float(np.mean(np.abs(d_arr))), 6)
+            rmse = round(float(np.sqrt(np.mean(d_arr**2))), 6)
+            if len(series) >= 2 and float(np.std(f_arr)) > 1e-9 and float(np.std(c_arr)) > 1e-9:
+                corr_val = float(np.corrcoef(f_arr, c_arr)[0, 1])
+                if math.isfinite(corr_val):
+                    corr = round(corr_val, 6)
+
+        unit_label = (
+            CANONICAL_PARAMETERS[chosen_param].canonical_unit
+            if chosen_param in CANONICAL_PARAMETERS
+            else numeric_obs[0].standard_unit
+        )
+
+        return FieldCubeComparisonResult(
+            dataset_id=dataset_id,
+            station_id=station_id or (unique_stations[0] if len(unique_stations) == 1 else None),
+            parameter=chosen_param,
+            unit=unit_label,
+            cube_path=str(path),
+            matched_unit_id=matched_uid,
+            matched_subregion=matched_sub,
+            matched_elevation_band_m=matched_band,
+            obs_support=obs_support,
+            target_support=target_support,
+            spatial_support_compatible=compatible,
+            support_note=support_note,
+            n_paired_months=len(series),
+            bias=bias,
+            rmse=rmse,
+            mae=mae,
+            correlation=corr,
+            series=series,
+        )
+    finally:
+        ds.close()
+
+
+__all__ = ["ObservatoryStore", "compare_field_against_cube"]

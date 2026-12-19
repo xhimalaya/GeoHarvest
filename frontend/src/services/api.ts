@@ -30,12 +30,20 @@ import type {
   JobMosaicClipRequest,
   MosaicClipResult,
   GeoServerLayersResponse,
+  ObservatoryAOIState,
   ObservatoryDataSource,
   ObservatoryDownloadVersion,
   ObservatoryRetrainSchedule,
   ObservatoryRetrainRun,
   ObservatoryAccuracySummary,
   ObservatoryQueryAudit,
+  FieldCubeComparisonResult,
+  FieldDatasetPurpose,
+  FieldDatasetRecord,
+  FieldInputFormat,
+  FieldInstrumentType,
+  FieldParseReport,
+  FieldPurposeAuditRecord,
 } from '../types'
 
 const BASE_URL = '/api'
@@ -1104,6 +1112,39 @@ export const api = {
 
   // --- AI Observatory (`/api/v1/observatory`) ---
 
+  async getObservatoryAOIs(): Promise<ObservatoryAOIState> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/aois`)
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to load Observatory AOIs')
+    return body
+  },
+
+  async selectObservatoryAOI(aoiId: string): Promise<ObservatoryAOIState> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/aoi`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ aoi_id: aoiId }),
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to switch Observatory AOI')
+    return body
+  },
+
+  async uploadObservatoryAOI(file: File, name?: string): Promise<ObservatoryAOIState> {
+    const formData = new FormData()
+    formData.append('file', file)
+    if (name && name.trim()) {
+      formData.append('name', name.trim())
+    }
+    const res = await fetch(`${BASE_URL}/v1/observatory/aoi/upload`, {
+      method: 'POST',
+      body: formData,
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to upload AOI file')
+    return body
+  },
+
   async listObservatorySources(includeDisabled = true): Promise<ObservatoryDataSource[]> {
     const res = await fetch(
       `${BASE_URL}/v1/observatory/sources?include_disabled=${includeDisabled ? 'true' : 'false'}`
@@ -1147,12 +1188,29 @@ export const api = {
     return body
   },
 
+  async downloadObservatorySources(payload: {
+    source_ids: string[]
+    date_start: string
+    date_end: string
+    aoi_id: string
+  }): Promise<{ queued: ObservatoryDownloadVersion[]; errors: Record<string, string> }> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/downloads`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+    const body = await res.json()
+    if (!res.ok) throw new Error(typeof body.detail === 'string' ? body.detail : 'Could not queue downloads.')
+    return body
+  },
+
   async dispatchObservatoryDownload(
     sourceId: string,
     payload: {
       date_start?: string | null
       date_end?: string | null
       dataset_version?: string | null
+      aoi_id?: string | null
     }
   ): Promise<ObservatoryDownloadVersion> {
     const res = await fetch(
@@ -1174,6 +1232,12 @@ export const api = {
     const body = await res.json()
     if (!res.ok) throw new Error(body.detail || 'Failed to load Observatory downloads')
     return body
+  },
+
+  async observatoryInputs(): Promise<{ configured: boolean; demo: boolean }> {
+    const res = await fetch(`${BASE_URL}/v1/observatory/retrain/inputs`)
+    if (!res.ok) throw new Error('Could not check training inputs')
+    return res.json()
   },
 
   async listObservatorySchedules(): Promise<ObservatoryRetrainSchedule[]> {
@@ -1283,6 +1347,206 @@ export const api = {
     })
     const body = await res.json()
     if (!res.ok) throw new Error(body.detail || 'Failed to log query audit record')
+    return body
+  },
+
+  // --- Physical & Field Observations (`/api/v1/observatory/field-data`) ---
+
+  async parseObservatoryFieldData(payload: {
+    file?: File | null
+    content?: string
+    input_format?: FieldInputFormat
+    instrument_type?: FieldInstrumentType | null
+    default_timezone: string
+    timezone_confirmed: boolean
+    default_station_id?: string | null
+    subregion_hint?: string | null
+    column_overrides?: Record<string, string>
+    unit_overrides?: Record<string, string>
+  }): Promise<FieldParseReport> {
+    let res: Response
+    if (payload.file) {
+      const formData = new FormData()
+      formData.append('file', payload.file)
+      formData.append('input_format', payload.input_format || 'auto')
+      if (payload.instrument_type) formData.append('instrument_type', payload.instrument_type)
+      formData.append('default_timezone', payload.default_timezone)
+      formData.append('timezone_confirmed', payload.timezone_confirmed ? 'true' : 'false')
+      if (payload.default_station_id) formData.append('default_station_id', payload.default_station_id)
+      if (payload.subregion_hint) formData.append('subregion_hint', payload.subregion_hint)
+      if (payload.column_overrides && Object.keys(payload.column_overrides).length > 0) {
+        formData.append('column_overrides', JSON.stringify(payload.column_overrides))
+      }
+      if (payload.unit_overrides && Object.keys(payload.unit_overrides).length > 0) {
+        formData.append('unit_overrides', JSON.stringify(payload.unit_overrides))
+      }
+      res = await fetch(`${BASE_URL}/v1/observatory/field-data/parse`, {
+        method: 'POST',
+        body: formData,
+      })
+    } else {
+      res = await fetch(`${BASE_URL}/v1/observatory/field-data/parse`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          content: payload.content || '',
+          input_format: payload.input_format || 'auto',
+          instrument_type: payload.instrument_type || undefined,
+          default_timezone: payload.default_timezone,
+          timezone_confirmed: payload.timezone_confirmed,
+          default_station_id: payload.default_station_id || undefined,
+          subregion_hint: payload.subregion_hint || undefined,
+          column_overrides: payload.column_overrides || {},
+          unit_overrides: payload.unit_overrides || {},
+        }),
+      })
+    }
+    const body = await res.json()
+    if (!res.ok) {
+      const msg =
+        typeof body.detail === 'string'
+          ? body.detail
+          : Array.isArray(body.detail)
+          ? body.detail.map((d: any) => d.msg || JSON.stringify(d)).join('; ')
+          : 'Failed to parse field observations'
+      throw new Error(msg)
+    }
+    return body
+  },
+
+  async ingestObservatoryFieldData(payload: {
+    name: string
+    purpose: FieldDatasetPurpose
+    file?: File | null
+    content?: string
+    input_format?: FieldInputFormat
+    instrument_type?: FieldInstrumentType | null
+    default_timezone: string
+    timezone_confirmed: boolean
+    default_station_id?: string | null
+    subregion_hint?: string | null
+    column_overrides?: Record<string, string>
+    unit_overrides?: Record<string, string>
+    quarantine_invalid?: boolean
+    skip_duplicates?: boolean
+  }): Promise<FieldDatasetRecord> {
+    let res: Response
+    if (payload.file) {
+      const formData = new FormData()
+      formData.append('name', payload.name)
+      formData.append('purpose', payload.purpose)
+      formData.append('file', payload.file)
+      formData.append('input_format', payload.input_format || 'auto')
+      if (payload.instrument_type) formData.append('instrument_type', payload.instrument_type)
+      formData.append('default_timezone', payload.default_timezone)
+      formData.append('timezone_confirmed', payload.timezone_confirmed ? 'true' : 'false')
+      if (payload.default_station_id) formData.append('default_station_id', payload.default_station_id)
+      if (payload.subregion_hint) formData.append('subregion_hint', payload.subregion_hint)
+      if (payload.column_overrides && Object.keys(payload.column_overrides).length > 0) {
+        formData.append('column_overrides', JSON.stringify(payload.column_overrides))
+      }
+      if (payload.unit_overrides && Object.keys(payload.unit_overrides).length > 0) {
+        formData.append('unit_overrides', JSON.stringify(payload.unit_overrides))
+      }
+      formData.append('quarantine_invalid', payload.quarantine_invalid ? 'true' : 'false')
+      formData.append('skip_duplicates', payload.skip_duplicates === false ? 'false' : 'true')
+      res = await fetch(`${BASE_URL}/v1/observatory/field-data/ingest`, {
+        method: 'POST',
+        body: formData,
+      })
+    } else {
+      res = await fetch(`${BASE_URL}/v1/observatory/field-data/ingest`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: payload.name,
+          purpose: payload.purpose,
+          content: payload.content || '',
+          input_format: payload.input_format || 'auto',
+          instrument_type: payload.instrument_type || undefined,
+          default_timezone: payload.default_timezone,
+          timezone_confirmed: payload.timezone_confirmed,
+          default_station_id: payload.default_station_id || undefined,
+          subregion_hint: payload.subregion_hint || undefined,
+          column_overrides: payload.column_overrides || {},
+          unit_overrides: payload.unit_overrides || {},
+          quarantine_invalid: !!payload.quarantine_invalid,
+          skip_duplicates: payload.skip_duplicates !== false,
+        }),
+      })
+    }
+    const body = await res.json()
+    if (!res.ok) {
+      const msg =
+        typeof body.detail === 'string'
+          ? body.detail
+          : Array.isArray(body.detail)
+          ? body.detail.map((d: any) => d.msg || JSON.stringify(d)).join('; ')
+          : 'Failed to ingest field observations'
+      throw new Error(msg)
+    }
+    return body
+  },
+
+  async listObservatoryFieldDatasets(
+    purpose?: FieldDatasetPurpose,
+    includeArchived = false
+  ): Promise<FieldDatasetRecord[]> {
+    const qs = new URLSearchParams()
+    if (purpose) qs.set('purpose', purpose)
+    if (includeArchived) qs.set('include_archived', 'true')
+    const query = qs.toString() ? `?${qs.toString()}` : ''
+    const res = await fetch(`${BASE_URL}/v1/observatory/field-data/datasets${query}`)
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to load field observation datasets')
+    return body
+  },
+
+  async updateObservatoryFieldDatasetPurpose(
+    datasetId: string,
+    payload: { purpose: FieldDatasetPurpose; reason?: string; force_unlock?: boolean }
+  ): Promise<{ dataset: FieldDatasetRecord; audit: FieldPurposeAuditRecord }> {
+    const res = await fetch(
+      `${BASE_URL}/v1/observatory/field-data/datasets/${encodeURIComponent(datasetId)}/purpose`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    )
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to update dataset purpose')
+    return body
+  },
+
+  async deleteObservatoryFieldDataset(
+    datasetId: string,
+    archiveOnly = false
+  ): Promise<{ dataset_id: string; action: string }> {
+    const qs = archiveOnly ? '?archive_only=true' : ''
+    const res = await fetch(
+      `${BASE_URL}/v1/observatory/field-data/datasets/${encodeURIComponent(datasetId)}${qs}`,
+      { method: 'DELETE' }
+    )
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to remove field dataset')
+    return body
+  },
+
+  async compareObservatoryFieldDataset(
+    datasetId: string,
+    params?: { parameter?: string; station_id?: string; subregion?: string }
+  ): Promise<FieldCubeComparisonResult> {
+    const qs = new URLSearchParams()
+    if (params?.parameter) qs.set('parameter', params.parameter)
+    if (params?.station_id) qs.set('station_id', params.station_id)
+    if (params?.subregion) qs.set('subregion', params.subregion)
+    const query = qs.toString() ? `?${qs.toString()}` : ''
+    const res = await fetch(
+      `${BASE_URL}/v1/observatory/field-data/datasets/${encodeURIComponent(datasetId)}/compare${query}`
+    )
+    const body = await res.json()
+    if (!res.ok) throw new Error(body.detail || 'Failed to compare dataset against active cube')
     return body
   },
 }

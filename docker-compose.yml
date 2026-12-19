@@ -34,7 +34,6 @@ services:
       - "${GEOSERVER_PORT:-8080}:8080"
     volumes:
       - geoserver_data:/opt/geoserver_data
-      # GeoServer reads the same persistent download folder and external mirror used by GeoHarvest
       - ${LOCAL_DOWNLOADS_DIR:-./data/downloads}:/opt/geoserver_data/downloads:ro
       - ./data/geoserver_files:/opt/geoserver_external:ro
       - ${LOCAL_DOWNLOADS_DIR:-./data/downloads}:/app/data/downloads:ro
@@ -55,7 +54,6 @@ services:
       dockerfile: Dockerfile
     container_name: geoharvest
     restart: unless-stopped
-    # Run as host user so all downloaded and processed files belong to your local user
     user: "${UID:-1000}:${GID:-1000}"
     ports:
       - "9009:9009"
@@ -96,24 +94,17 @@ services:
       geoserver:
         condition: service_started
     volumes:
-      # SATELLITE DOWNLOADS: saved directly into your local computer
       - ${LOCAL_DOWNLOADS_DIR:-./data/downloads}:/app/data/downloads
-      # PROCESSED RASTER OUTPUTS: saved directly into your local computer
       - ${LOCAL_PROCESSED_DIR:-./data/processed}:/app/data/processed
-      # CREDENTIALS: saved on your local computer
       - ./data/credentials:/app/data/credentials
-      # AOI GEOJSON FILES: saved on your local computer
       - ./data/aois:/app/data/aois
-      # BACKEND, RESEARCH & GEOHARVEST AI MODULES
       - ./backend:/app/backend
       - ./research:/app/research
       - ./src:/app/src
       - ./configs:/app/configs
       - ./artifacts:/app/artifacts
       - ./frontend/dist:/app/frontend/dist:ro
-      # GeoServer mirror for downloads directed to a custom folder
       - ./data/geoserver_files:/app/data/geoserver_files
-      # HOST HOME MOUNT: allows the in-app Directory Picker & ~/.cdsapirc discovery
       - ${HOME:-/home/himalaya}:/host_home:rw
 
 volumes:

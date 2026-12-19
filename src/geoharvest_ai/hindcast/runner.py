@@ -6,7 +6,7 @@ import argparse
 import math
 import sys
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -407,14 +407,9 @@ def add_rolling_past_expert_errors(
     }
 
     obs_all = out["obs_target_anomaly"].to_numpy(dtype=np.float64)
-    pred_arrays = {
-        exp: out[f"pred_{exp}"].to_numpy(dtype=np.float64)
-        for exp in mae_cols
-    }
+    pred_arrays = {exp: out[f"pred_{exp}"].to_numpy(dtype=np.float64) for exp in mae_cols}
 
-    group_keys = [
-        c for c in ("target_variable", "lead_months", "unit_id") if c in out.columns
-    ]
+    group_keys = [c for c in ("target_variable", "lead_months", "unit_id") if c in out.columns]
     if group_keys:
         groups = out.groupby(group_keys, sort=False).indices
         group_index_lists = list(groups.values())
@@ -524,6 +519,8 @@ def run_rolling_hindcast(
     config: HindcastRunConfig,
     *,
     enable_mlflow: bool = False,
+    sources: Sequence[DataSourceConfig] | None = None,
+    on_fold: Callable[[pd.DataFrame, dict[str, str]], None] | None = None,
     splits_to_run: Sequence[SplitName] = ("oof", "blind_test"),
 ) -> HindcastRunResult:
     """Execute the full leak-free expanding-window rolling-origin hindcast pipeline."""
@@ -532,9 +529,16 @@ def run_rolling_hindcast(
     out_dir.mkdir(parents=True, exist_ok=True)
     active_splits = set(splits_to_run)
 
-    ds = open_cube_zarr_v3(cube_path_obj).load()
+    with open_cube_zarr_v3(cube_path_obj) as raw:
+        if active_splits == {"oof"}:
+            raw = raw.sel(time=slice("1981-01-01", config.split.oof_end.isoformat()))
+        ds = raw.load()
     kg = PhysicalKnowledgeGraph.from_yaml(config.ontology_path)
-    data_sources = _load_data_sources(config.data_sources_path, config.ontology_path)
+    data_sources = (
+        list(sources)
+        if sources is not None
+        else _load_data_sources(config.data_sources_path, config.ontology_path)
+    )
 
     cube_times = pd.DatetimeIndex(ds.coords["time"].values)
     time_to_idx = {ts: idx for idx, ts in enumerate(cube_times)}
@@ -604,9 +608,7 @@ def run_rolling_hindcast(
             issue_timestamps = [pd.Timestamp(d) for d in fold.issuance_dates]
             ds_issuances = ds.sel(time=issue_timestamps)
             batch_res = fold_qc_cache[fold.fit_end_date].evaluate_batch(ds_issuances)
-            fold_qc_batch_cache[batch_key] = dict(
-                zip(fold.issuance_dates, batch_res, strict=True)
-            )
+            fold_qc_batch_cache[batch_key] = dict(zip(fold.issuance_dates, batch_res, strict=True))
         return fold_qc_batch_cache[batch_key]
 
     records: list[dict[str, Any]] = []
@@ -622,6 +624,8 @@ def run_rolling_hindcast(
             phys_var = TARGET_TO_PHYSICAL[target_var]
 
             for fold in folds:
+                fold_start = len(records)
+                availability: list[tuple[bool, bool, bool]] = []
                 total_folds_executed += 1
                 fit_end_ts = pd.Timestamp(fold.fit_end_date)
                 train_dates = cube_times[cube_times <= fit_end_ts]
@@ -725,13 +729,13 @@ def run_rolling_hindcast(
                             sar_raw
                         )
                         lst_avail = ("lst_c" not in pre_launch_vars) and math.isfinite(lst_raw)
-                        seas5_avail = (
-                            "seas5_snow_anom" not in pre_launch_vars
-                        ) and math.isfinite(seas5_raw)
+                        seas5_avail = ("seas5_snow_anom" not in pre_launch_vars) and math.isfinite(
+                            seas5_raw
+                        )
                         wd_avail = ("wd_index" not in pre_launch_vars) and math.isfinite(wd_raw)
-                        solar_avail = (
-                            "solar_rad_wm2" not in pre_launch_vars
-                        ) and math.isfinite(solar_raw)
+                        solar_avail = ("solar_rad_wm2" not in pre_launch_vars) and math.isfinite(
+                            solar_raw
+                        )
 
                         missing_mod_count = sum(
                             1
@@ -793,6 +797,28 @@ def run_rolling_hindcast(
                         row["obs_q10_threshold"] = float(q10_map[uid])
                         row["obs_q90_threshold"] = float(q90_map[uid])
                         records.append(row)
+                        if on_fold is not None:
+                            availability.append((lst_avail, solar_avail, wd_avail))
+
+                if on_fold is not None:
+                    # Report only after forecasts are finalized. Observers receive copies.
+                    methods = {}
+                    for key, fitted in fitted_experts.items():
+                        estimator = next(
+                            (
+                                getattr(fitted, attr)
+                                for attr in ("_model", "_residual_model", "_mean_model")
+                                if getattr(fitted, attr, None) is not None
+                            ),
+                            fitted,
+                        )
+                        methods[key] = type(estimator).__name__
+                    if availability:
+                        telemetry = pd.DataFrame(records[fold_start:])
+                        telemetry[["lst_available", "solar_available", "wd_available"]] = (
+                            availability
+                        )
+                        on_fold(telemetry, methods)
 
     full_df = pd.DataFrame(records)
     full_df = add_rolling_past_expert_errors(

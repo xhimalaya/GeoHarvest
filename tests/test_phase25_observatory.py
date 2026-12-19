@@ -481,3 +481,206 @@ def test_prediction_verification_and_questions_audit_api(
     finally:
         app.dependency_overrides.pop(get_observatory_store, None)
         app.dependency_overrides.pop(get_observatory_scheduler, None)
+
+
+# ---------------------------------------------------------------------------
+# 6. Observatory AOI Selection, Default Ladakh GeoJSON & Frozen Data Catalog
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.unit
+def test_observatory_aoi_default_ladakh_selection_upload_and_download_wiring(
+    isolated_store: ObservatoryStore,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Default AOI uses configs/aois/ladakh.geojson; selecting/uploading flows into downloads."""
+    import json
+
+    from backend.app.dependencies.config import settings
+
+    aois_tmp = tmp_path / "aois"
+    aois_tmp.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(settings, "aois_dir", aois_tmp)
+
+    async def _fake_provider_download(
+        obs_meta: dict[str, Any], destination: Path
+    ) -> dict[str, Any]:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(
+            {"aoi_id": obs_meta.get("aoi_id"), "bbox": obs_meta.get("bbox")}
+        ).encode("utf-8")
+        destination.write_bytes(payload)
+        return {"output_path": str(destination), "bytes_written": len(payload)}
+
+    monkeypatch.setattr(observatory_bridge, "execute_provider_download", _fake_provider_download)
+
+    app.dependency_overrides[get_observatory_store] = lambda: isolated_store
+    try:
+        client = TestClient(app)
+
+        # 1. Default AOI resolves to configs/aois/ladakh.geojson with exact bounds
+        aois_resp = client.get("/api/v1/observatory/aois")
+        assert aois_resp.status_code == 200, aois_resp.text
+        aoi_state = aois_resp.json()
+        assert aoi_state["active_aoi_id"] == "default_ladakh"
+        active = aoi_state["active_aoi"]
+        assert active["is_default"] is True
+        assert active["area_km2"] > 200_000.0
+        assert active["bbox"] == pytest.approx([72.51277, 32.25944, 80.419054, 37.08942], abs=1e-4)
+
+        geojson_resp = client.get("/api/v1/observatory/aoi/geojson")
+        assert geojson_resp.status_code == 200
+        gj = geojson_resp.json()
+        assert gj["geojson"]["type"] == "FeatureCollection"
+        assert gj["geojson"]["features"][0]["geometry"]["type"] in ("Polygon", "MultiPolygon")
+
+        # 2. Upload a custom Zanskar GeoJSON AOI -> saved to aois_dir & set active
+        zanskar_gj = {
+            "type": "FeatureCollection",
+            "features": [
+                {
+                    "type": "Feature",
+                    "properties": {"name": "Zanskar Sub-Basin"},
+                    "geometry": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [
+                                [76.2, 33.1],
+                                [77.4, 33.1],
+                                [77.4, 34.0],
+                                [76.2, 34.0],
+                                [76.2, 33.1],
+                            ]
+                        ],
+                    },
+                }
+            ],
+        }
+        up_resp = client.post(
+            "/api/v1/observatory/aoi/upload",
+            files={
+                "file": (
+                    "zanskar_test.geojson",
+                    json.dumps(zanskar_gj).encode("utf-8"),
+                    "application/geo+json",
+                )
+            },
+            data={"name": "Zanskar Sub-Basin"},
+        )
+        assert up_resp.status_code == 201, up_resp.text
+        up_state = up_resp.json()
+        uploaded_id = up_state["active_aoi_id"]
+        assert uploaded_id.startswith("aoi_")
+        assert up_state["active_aoi"]["name"] == "Zanskar Sub-Basin"
+        assert up_state["active_aoi"]["bbox"] == pytest.approx([76.2, 33.1, 77.4, 34.0], abs=1e-4)
+        assert (aois_tmp / f"{uploaded_id}.geojson").is_file()
+
+        # 3. Enqueue download without explicit bbox -> automatically uses active uploaded AOI
+        dl_resp = client.post(
+            "/api/v1/observatory/sources/cds_era5_land_monthly/download",
+            json={
+                "date_start": "2024-01-01",
+                "date_end": "2024-06-01",
+                "dataset_version": "v20240601_zanskar",
+                "destination_dir": str(tmp_path / "dl_zanskar"),
+            },
+        )
+        assert dl_resp.status_code == 200, dl_resp.text
+        dl_data = dl_resp.json()
+        assert dl_data["aoi_id"] == uploaded_id
+        assert dl_data["aoi_name"] == "Zanskar Sub-Basin"
+        assert dl_data["bbox"] == pytest.approx([76.2, 33.1, 77.4, 34.0], abs=1e-4)
+
+        job_detail = client.get(f"/api/jobs/{dl_data['job_id']}").json()
+        obs_meta = job_detail["job_metadata"]["observatory"]
+        assert obs_meta["aoi_id"] == uploaded_id
+        assert obs_meta["aoi"]["type"] == "Polygon"
+        assert obs_meta["bbox"] == pytest.approx([76.2, 33.1, 77.4, 34.0], abs=1e-4)
+
+        # 4. Switch back to default Ladakh AOI & verify 404 on unknown AOI
+        sel_resp = client.put("/api/v1/observatory/aoi", json={"aoi_id": "default_ladakh"})
+        assert sel_resp.status_code == 200
+        assert sel_resp.json()["active_aoi_id"] == "default_ladakh"
+
+        bad_resp = client.put("/api/v1/observatory/aoi", json={"aoi_id": "nonexistent_aoi"})
+        assert bad_resp.status_code == 404
+    finally:
+        app.dependency_overrides.pop(get_observatory_store, None)
+
+
+@pytest.mark.unit
+def test_frozen_five_category_catalog_and_non_destructive_v1_upgrade(tmp_path: Path) -> None:
+    """Verify 5-category frozen catalog seeding and non-destructive upgrade of pre-v2 SQLite DB."""
+    import sqlite3
+
+    # 1. Fresh DB gets all 5 frozen categories + postponed entries
+    fresh_store = ObservatoryStore(
+        db_path=tmp_path / "fresh_v2.db",
+        seed_path=SEED_YAML,
+        ontology_path=ONTOLOGY_YAML,
+    )
+    by_id = {s.source_id: s for s in fresh_store.list_sources(include_disabled=True)}
+
+    categories = {s.extra_params.get("category") for s in by_id.values()}
+    assert {
+        "primary_training",
+        "satellite_validation",
+        "physics_agents",
+        "ground_observations",
+        "scientific_knowledge",
+        "postponed",
+    }.issubset(categories)
+
+    # Verify key frozen catalog entries & invariants
+    assert by_id["cds_era5_land_monthly"].asset_id == "reanalysis-era5-land-monthly-means"
+    assert (
+        by_id["cds_era5_pressure_levels"].asset_id
+        == "reanalysis-era5-pressure-levels-monthly-means"
+    )
+    assert by_id["nasa_viirs_noaa20_snow"].asset_id == "VJ110A1.002"
+    assert by_id["nasa_viirs_noaa21_snow"].asset_id == "VJ210A1.002"
+    assert by_id["nasa_viirs_noaa20_lst"].asset_id == "VJ121A1D/N.002"
+    assert by_id["nasa_viirs_noaa21_lst"].asset_id == "VJ221A1D/N.002"
+    assert by_id["gee_copernicus_dem_glo30"].asset_id == "COPERNICUS/DEM/GLO30_2024_1"
+    assert by_id["cds_era5_land_hourly_physics"].temporal_cadence == "hourly"
+    assert by_id["ladakh_cryo_ground_instruments"].requires_spatial_aggregation is True
+    assert by_id["scientific_knowledge_corpus"].extra_params["category"] == "scientific_knowledge"
+    assert by_id["postponed_gpm_imerg"].enabled is False
+    assert by_id["postponed_icesat2"].enabled is False
+
+    # 2. Simulate pre-v2 DB (only 1 legacy source, catalog_initialized set, no catalog_version)
+    legacy_db = tmp_path / "legacy_v1.db"
+    v1_store = ObservatoryStore(db_path=legacy_db, seed_path=None, ontology_path=ONTOLOGY_YAML)
+    v1_store.create_source(
+        DataSourceCreate(
+            source_id="gee_modis_snow_v61",
+            name="User Custom MODIS Name",
+            provider="google_earth_engine",
+            asset_id="MODIS/061/MOD10A1",
+            variables=["snow_cover_pct", "ndsi", "cloud_fraction"],
+            spatial_resolution="500 m",
+            temporal_cadence="daily",
+            archive_start_date=date(2000, 2, 24),
+            extra_params={"custom_flag": True},
+        )
+    )
+    with sqlite3.connect(legacy_db) as conn:
+        conn.execute("INSERT OR IGNORE INTO observatory_settings VALUES ('catalog_initialized')")
+
+    upgraded = ObservatoryStore(db_path=legacy_db, seed_path=SEED_YAML, ontology_path=ONTOLOGY_YAML)
+    upgraded_by_id = {s.source_id: s for s in upgraded.list_sources(include_disabled=True)}
+    assert "cds_era5_land_monthly" in upgraded_by_id
+    assert "gee_copernicus_dem_glo30" in upgraded_by_id
+    # User's custom name and custom extra_params key must remain intact
+    modis = upgraded_by_id["gee_modis_snow_v61"]
+    assert modis.name == "User Custom MODIS Name"
+    assert modis.extra_params.get("custom_flag") is True
+    assert modis.extra_params.get("category") == "satellite_validation"
+    assert upgraded.get_setting("catalog_version") == "2.0.0"
+
+    # Deleting a source after v2 upgrade must persist across restarts
+    upgraded.delete_source("postponed_cmip6")
+    reopened = ObservatoryStore(db_path=legacy_db, seed_path=SEED_YAML, ontology_path=ONTOLOGY_YAML)
+    reopened_ids = {s.source_id for s in reopened.list_sources(include_disabled=True)}
+    assert "postponed_cmip6" not in reopened_ids

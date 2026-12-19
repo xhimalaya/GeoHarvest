@@ -511,11 +511,33 @@ export interface GeoServerLayersResponse {
 export type ObservatoryProvider =
   | 'google_earth_engine'
   | 'copernicus_cds'
+  | 'nasa_earthdata'
   | 'stac_api'
   | 'noaa_cpc'
   | 'local_aws'
   | 'local_zarr'
+  | 'field_observation'
   | 'custom'
+
+export interface ObservatoryAOIOption {
+  aoi_id: string
+  name: string
+  source: 'default' | 'saved'
+  area_km2: number
+  crs: string
+  geometry_type: string
+  bbox: number[]
+  file_name: string
+  is_default: boolean
+  created_at?: string | null
+  download_url?: string | null
+}
+
+export interface ObservatoryAOIState {
+  active_aoi_id: string
+  active_aoi: ObservatoryAOIOption
+  available_aois: ObservatoryAOIOption[]
+}
 
 export interface ObservatoryDownloadVersion {
   job_id: string
@@ -533,9 +555,13 @@ export interface ObservatoryDownloadVersion {
   created_at: string
   completed_at?: string | null
   error?: string | null
+  aoi_id?: string | null
+  aoi_name?: string | null
+  bbox?: number[] | null
 }
 
 export interface ObservatoryDataSource {
+  download_kind?: 'earth_engine' | 'csv' | 'file' | null
   source_id: string
   name: string
   provider: ObservatoryProvider
@@ -643,4 +669,176 @@ export interface ObservatoryQueryAudit {
   latency_ms: number
   prediction_ids: string[]
   verification_summary: Record<string, any>
+}
+
+export type FieldInstrumentType =
+  | 'aws'
+  | 'snow_survey'
+  | 'water_sensor'
+  | 'air_quality'
+  | 'ceilometer'
+  | 'radiation_sensor'
+  | 'ground_thermal'
+  | 'gps'
+
+export type FieldDatasetPurpose = 'training' | 'calibration' | 'validation' | 'analysis_only'
+export type FieldInputFormat = 'auto' | 'csv' | 'txt' | 'labelled_text'
+
+export interface ParsedFieldObservation {
+  row_index: number
+  station_id: string
+  observed_at_raw: string
+  observed_at_utc: string
+  timezone_assumed: boolean
+  parameter: string
+  source_column: string
+  raw_value: string
+  raw_unit?: string | null
+  standard_value?: number | null
+  standard_unit: string
+  categorical_value?: string | null
+  latitude?: number | null
+  longitude?: number | null
+  elevation_m?: number | null
+  subregion?: string | null
+  qc_status: 'valid' | 'warning' | 'invalid'
+  qc_flags: string[]
+  is_duplicate: boolean
+}
+
+export interface AmbiguousColumnDiagnostic {
+  raw_column: string
+  reason: 'ambiguous_match' | 'unrecognized_header'
+  candidate_parameters: string[]
+  resolved_to?: string | null
+}
+
+export interface MissingUnitDiagnostic {
+  raw_column: string
+  parameter: string
+  assumed_unit: string
+  row_count: number
+  warning: string
+}
+
+export interface InvalidMeasurementDiagnostic {
+  row_index: number
+  station_id: string
+  observed_at_utc: string
+  parameter: string
+  raw_value: string
+  standard_value?: number | null
+  standard_unit: string
+  reason: string
+}
+
+export interface DuplicateObservationDiagnostic {
+  row_index: number
+  station_id: string
+  observed_at_utc: string
+  parameter: string
+  source: 'within_batch' | 'existing_store'
+}
+
+export interface ParameterSummaryStats {
+  parameter: string
+  unit: string
+  count: number
+  valid_count: number
+  flagged_count: number
+  min?: number | null
+  max?: number | null
+  mean?: number | null
+  std?: number | null
+  date_range_utc?: [string, string] | null
+  stations: string[]
+}
+
+export interface FieldParseReport {
+  detected_format: 'csv' | 'txt' | 'labelled_text'
+  instrument_type: FieldInstrumentType
+  default_timezone: string
+  timezone_confirmed: boolean
+  timezone_assumed_requires_confirmation: boolean
+  column_mappings: Record<string, string>
+  detected_units: Record<string, string>
+  unit_conversions: string[]
+  observations: ParsedFieldObservation[]
+  ambiguous_columns: AmbiguousColumnDiagnostic[]
+  missing_units: MissingUnitDiagnostic[]
+  invalid_measurements: InvalidMeasurementDiagnostic[]
+  duplicate_observations: DuplicateObservationDiagnostic[]
+  blocking_errors: string[]
+  warnings: string[]
+  summary_stats: Record<string, ParameterSummaryStats>
+  total_rows: number
+  valid_count: number
+  warning_count: number
+  invalid_count: number
+  duplicate_count: number
+  stations: string[]
+  date_start_utc?: string | null
+  date_end_utc?: string | null
+}
+
+export interface FieldDatasetRecord {
+  dataset_id: string
+  name: string
+  instrument_type: FieldInstrumentType
+  purpose: FieldDatasetPurpose
+  support_type: string
+  subregion_hint?: string | null
+  default_timezone: string
+  timezone_confirmed: boolean
+  row_count: number
+  valid_row_count: number
+  flagged_row_count: number
+  duplicate_count: number
+  date_start_utc?: string | null
+  date_end_utc?: string | null
+  parameters: string[]
+  stations: string[]
+  summary: Record<string, any>
+  purpose_locked: boolean
+  linked_source_id?: string | null
+  created_at: string
+  archived: boolean
+}
+
+export interface FieldPurposeAuditRecord {
+  audit_id: string
+  dataset_id: string
+  old_purpose: FieldDatasetPurpose
+  new_purpose: FieldDatasetPurpose
+  reason: string
+  changed_at: string
+}
+
+export interface FieldCubeComparisonPoint {
+  month: string
+  field_mean: number
+  field_count: number
+  cube_value: number
+  diff: number
+}
+
+export interface FieldCubeComparisonResult {
+  dataset_id?: string | null
+  station_id?: string | null
+  parameter: string
+  unit: string
+  cube_path: string
+  matched_unit_id: string
+  matched_subregion: string
+  matched_elevation_band_m: [number, number]
+  obs_support: string
+  target_support: string
+  spatial_support_compatible: boolean
+  support_note: string
+  n_paired_months: number
+  bias?: number | null
+  rmse?: number | null
+  mae?: number | null
+  correlation?: number | null
+  series: FieldCubeComparisonPoint[]
 }

@@ -7,6 +7,9 @@ DEFAULT_GEMINI_MODEL = "gemini-3.1-pro-preview"
 
 
 class Settings(BaseSettings):
+    ai_cube_path: Optional[Path] = None
+    ai_feed_dir: Optional[Path] = None
+    ai_observatory_db: Optional[Path] = None
     editor_password: Optional[SecretStr] = None
     app_name: str = "GeoHarvest"
     app_version: str = "0.2.0"
