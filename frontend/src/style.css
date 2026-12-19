@@ -3,127 +3,136 @@
 @tailwind utilities;
 
 /* ============================================================================
-   GEOHARVEST — FIELDWORK STUDIO DESIGN SYSTEM
-   Turquoise surfaces, maroon controls and neutral reading typography.
+   GEOHARVEST — SURVEY INSTRUMENT DESIGN SYSTEM
+   Ink chrome that steps back from the imagery, paper work surfaces,
+   one glacier-blue primary and a contour-ochre marker used sparingly.
    Theme-dependent components consume these tokens through the gh-* utilities.
    ============================================================================ */
 
 :root,
 html.theme-day {
-  --ambient-r: 108;
-  --ambient-g: 94;
-  --ambient-b: 44;
-  --ambient-rgb: 108, 94, 44;
-  --ambient-hex: #6c5e2c;
+  /* Ambient channel kept for API compatibility; chrome no longer tints from the map */
+  --ambient-r: 20;
+  --ambient-g: 27;
+  --ambient-b: 31;
+  --ambient-rgb: 20, 27, 31;
+  --ambient-hex: #141b1f;
 
-  --app-bg: #C5E4DE;
-  --workspace-bg: #D9ECE8;
-  --surface-primary: #F6FBF9;
-  --surface-secondary: #CDE5E0;
-  --surface-elevated: #FBFDFC;
+  /* Chrome (header, footer, floating map controls) — identical in both themes */
+  --chrome-bg: #141B1F;
+  --chrome-glass: rgba(20, 27, 31, 0.86);
+  --chrome-line: rgba(255, 255, 255, 0.09);
+  --chrome-text: #E9ECEA;
+  --chrome-muted: #9AA4A6;
+  --chrome-accent: #8CCBE6;
+  --marker: #D9A14A;
 
-  --text-primary: #26343A;
-  --text-secondary: #52636A;
-  --text-muted: #697A80;
-  --heading-primary: #26343A;
-  --heading-secondary: #455960;
-  --on-gold: #421B2A;
+  --app-bg: #EDEDE8;
+  --workspace-bg: #EDEDE8;
+  --surface-primary: #FAFAF7;
+  --surface-secondary: #F0F0EB;
+  --surface-elevated: #FFFFFF;
+
+  --text-primary: #172024;
+  --text-secondary: #485458;
+  --text-muted: #6B7578;
+  --heading-primary: #11181B;
+  --heading-secondary: #2A3438;
+  --on-gold: #2A1D08;
   --on-accent: #FFFFFF;
 
-  --accent-primary: #7D2142;
-  --accent-hover: #641832;
-  --accent-turquoise: #54B6A9;
-  --accent-soft: rgba(40, 127, 116, 0.12);
-  --accent-text: #24776D;
-  --accent-border: rgba(40, 127, 116, 0.34);
+  --accent-primary: #1E6A8D;
+  --accent-hover: #17566F;
+  --accent-turquoise: #1E6A8D;
+  --accent-soft: rgba(30, 106, 141, 0.09);
+  --accent-text: #1B5F80;
+  --accent-border: rgba(30, 106, 141, 0.32);
 
-  --selected-bg: #D9ECE7;
-  --border: #D4E3DF;
-  --divider: #E2ECE9;
+  --selected-bg: #E3EEF3;
+  --border: #DCDCD5;
+  --divider: #E6E6E0;
 
-  /* Gold companion accent */
-  --saffron-primary: #DCA52D;
-  --saffron-hover: #BD8618;
-  --saffron-text: #805500;
-  --saffron-border: rgba(184, 130, 20, 0.38);
-  --saffron-soft: rgba(220, 165, 45, 0.16);
-  --saffron-selected: #F5E8C9;
+  /* Contour ochre — markers, AOI, sparse highlights */
+  --saffron-primary: #C98A2B;
+  --saffron-hover: #B07620;
+  --saffron-text: #8A5A12;
+  --saffron-border: rgba(201, 138, 43, 0.4);
+  --saffron-soft: rgba(201, 138, 43, 0.12);
+  --saffron-selected: #F6ECDA;
 
-  --success: #4F8060;
-  --success-soft: rgba(79, 128, 96, 0.12);
-  --warning: #9C6808;
-  --warning-soft: rgba(190, 137, 25, 0.14);
-  --error: #A94455;
-  --error-soft: rgba(169, 68, 85, 0.12);
+  --success: #3F7A55;
+  --success-soft: rgba(63, 122, 85, 0.1);
+  --warning: #8F6210;
+  --warning-soft: rgba(201, 138, 43, 0.13);
+  --error: #A8433F;
+  --error-soft: rgba(168, 67, 63, 0.1);
 
-  --overlay: rgba(53, 22, 34, 0.34);
-  --shadow-float: 0 6px 18px rgba(81, 39, 48, 0.10), 0 1px 3px rgba(81, 39, 48, 0.07);
-  --shadow-dialog: 0 20px 48px rgba(53, 22, 34, 0.22), 0 2px 8px rgba(53, 22, 34, 0.08);
+  --overlay: rgba(17, 24, 27, 0.42);
+  --shadow-float: 0 1px 2px rgba(17, 24, 27, 0.06), 0 8px 24px rgba(17, 24, 27, 0.08);
+  --shadow-dialog: 0 24px 56px rgba(17, 24, 27, 0.22), 0 2px 8px rgba(17, 24, 27, 0.08);
 
-  /* Code editor (warm light) */
-  --code-bg: #EDF6F3;
-  --code-text: #421B2A;
-  --code-gutter: #9B877E;
-  --code-keyword: #76203E;
-  --code-string: #287566;
-  --code-number: #24776D;
-  --code-comment: #988B7E;
+  --code-bg: #F3F3EE;
+  --code-text: #172024;
+  --code-gutter: #8F989A;
+  --code-keyword: #1E6A8D;
+  --code-string: #3F7A55;
+  --code-number: #8A5A12;
+  --code-comment: #8F989A;
 
   color-scheme: light;
 }
 
 html.theme-night {
-  --app-bg: #111C1B;
-  --workspace-bg: #152321;
-  --surface-primary: #1B2B28;
-  --surface-secondary: #233733;
-  --surface-elevated: #2C403C;
+  --app-bg: #0F1417;
+  --workspace-bg: #0F1417;
+  --surface-primary: #161D21;
+  --surface-secondary: #1C2428;
+  --surface-elevated: #222B30;
 
-  --text-primary: #E8F0EE;
-  --text-secondary: #BCCBC7;
-  --text-muted: #98AAA6;
-  --heading-primary: #EEF5F3;
-  --heading-secondary: #C6D4D0;
-  --on-gold: #421B2A;
+  --text-primary: #E6EAE8;
+  --text-secondary: #B3BCBD;
+  --text-muted: #8C9799;
+  --heading-primary: #F1F4F2;
+  --heading-secondary: #CDD4D3;
+  --on-gold: #2A1D08;
 
-  --accent-primary: #A53458;
-  --accent-hover: #C04468;
-  --accent-turquoise: #63D3C4;
-  --accent-soft: rgba(49, 164, 148, 0.16);
-  --accent-text: #80D7C8;
-  --accent-border: rgba(99, 211, 196, 0.30);
-  --on-accent: #F7FBFA;
+  --accent-primary: #3E8DB3;
+  --accent-hover: #55A2C6;
+  --accent-turquoise: #8CCBE6;
+  --accent-soft: rgba(140, 203, 230, 0.1);
+  --accent-text: #8CCBE6;
+  --accent-border: rgba(140, 203, 230, 0.3);
+  --on-accent: #FFFFFF;
 
-  --saffron-primary: #D8A334;
-  --saffron-hover: #E8B94C;
-  --saffron-text: #F1C65B;
-  --saffron-border: rgba(241, 198, 91, 0.36);
-  --saffron-soft: rgba(216, 163, 52, 0.16);
-  --saffron-selected: #3A2C25;
+  --saffron-primary: #D9A14A;
+  --saffron-hover: #E5B464;
+  --saffron-text: #E5B464;
+  --saffron-border: rgba(217, 161, 74, 0.38);
+  --saffron-soft: rgba(217, 161, 74, 0.13);
+  --saffron-selected: #2E2618;
 
-  --selected-bg: #21413B;
-  --border: #354C47;
-  --divider: #293C38;
+  --selected-bg: #1D3340;
+  --border: #2B353A;
+  --divider: #232C31;
 
-  --success: #80B58C;
-  --success-soft: rgba(128, 181, 140, 0.14);
-  --warning: #E8B547;
-  --warning-soft: rgba(232, 181, 71, 0.15);
-  --error: #DF8790;
-  --error-soft: rgba(223, 135, 144, 0.14);
+  --success: #7DB58E;
+  --success-soft: rgba(125, 181, 142, 0.13);
+  --warning: #E5B464;
+  --warning-soft: rgba(217, 161, 74, 0.14);
+  --error: #E08D86;
+  --error-soft: rgba(224, 141, 134, 0.13);
 
-  --overlay: rgba(9, 5, 9, 0.68);
-  --shadow-float: 0 8px 20px rgba(0, 0, 0, 0.34), 0 1px 3px rgba(0, 0, 0, 0.22);
+  --overlay: rgba(5, 8, 10, 0.68);
+  --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.36), 0 1px 3px rgba(0, 0, 0, 0.24);
   --shadow-dialog: 0 24px 56px rgba(0, 0, 0, 0.56), 0 2px 10px rgba(0, 0, 0, 0.32);
 
-  /* Code editor (low-glare with turquoise syntax accents) */
-  --code-bg: #16211F;
-  --code-text: #F1E5D9;
-  --code-gutter: #93817F;
-  --code-keyword: #80D7C8;
-  --code-string: #EAA7B7;
-  --code-number: #80D7C8;
-  --code-comment: #8D7B83;
+  --code-bg: #12181B;
+  --code-text: #E6EAE8;
+  --code-gutter: #6B7578;
+  --code-keyword: #8CCBE6;
+  --code-string: #A7D3B3;
+  --code-number: #E5B464;
+  --code-comment: #6B7578;
 
   color-scheme: dark;
 }
@@ -141,24 +150,24 @@ html.theme-night {
     overflow: hidden;
     background-color: var(--app-bg);
     color: var(--text-primary);
-    font-family: 'Source Sans 3', system-ui, -apple-system, 'Segoe UI', sans-serif;
-    font-size: 16px;
+    font-family: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-size: 15px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
+    font-feature-settings: 'ss02' 1;
   }
 
   code, pre, kbd, samp {
     font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   }
 
-  /* Theme-aware form controls by default */
   input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]),
   select,
   textarea {
     background-color: var(--surface-elevated);
     color: var(--text-primary);
     border-color: var(--border);
-    border-radius: 7px;
+    border-radius: 6px;
   }
 
   input::placeholder,
@@ -172,7 +181,7 @@ html.theme-night {
   textarea:focus {
     outline: none;
     border-color: var(--accent-turquoise);
-    box-shadow: 0 0 0 2px var(--accent-soft);
+    box-shadow: 0 0 0 3px var(--accent-soft);
   }
 
   input[type="checkbox"],
@@ -186,7 +195,6 @@ html.theme-night {
     color: var(--text-primary);
   }
 
-  /* Visible keyboard focus everywhere */
   :focus-visible {
     outline: 2px solid var(--accent-turquoise);
     outline-offset: 2px;
@@ -215,9 +223,8 @@ html.theme-night {
     background-clip: content-box;
   }
 
-  /* Restrained motion: transitions are 120–180ms; no decorative animation */
   button, a, input, select, textarea, [role="button"] {
-    transition-duration: 150ms;
+    transition-duration: 140ms;
   }
 }
 
@@ -280,8 +287,8 @@ html.theme-night {
   .gh-saffron-soft-bg { background-color: var(--saffron-soft); }
   .gh-saffron-selected-bg { background-color: var(--saffron-selected); }
   .gh-dual-strip {
-    height: 3px;
-    background: linear-gradient(90deg, var(--accent-primary) 0%, var(--accent-turquoise) 52%, var(--saffron-primary) 100%);
+    height: 2px;
+    background-color: var(--accent-primary);
   }
   .gh-success-soft-bg { background-color: var(--success-soft); }
   .gh-warning-bg { background-color: var(--warning); color: var(--on-gold); }
@@ -297,42 +304,35 @@ html.theme-night {
   .gh-progress-track { background-color: var(--surface-secondary); }
   .gh-progress-fill {
     background-color: var(--accent-primary);
-    background-image: linear-gradient(90deg, var(--accent-primary) 0%, var(--accent-hover) 45%, var(--saffron-primary) 100%);
     border-radius: inherit;
   }
 
-  /* Buttons */
+  /* Buttons — flat, solid, no gradients or lift */
   .gh-btn-primary {
     background-color: var(--accent-primary);
-    background-image: linear-gradient(115deg, var(--accent-primary), color-mix(in srgb, var(--accent-primary) 82%, var(--saffron-primary)));
     color: var(--on-accent);
-    border: 1px solid color-mix(in srgb, var(--saffron-primary) 42%, var(--accent-primary));
-    border-radius: 8px;
-    font-weight: 600;
-    box-shadow: 0 3px 8px color-mix(in srgb, var(--accent-primary) 18%, transparent);
+    border: 1px solid var(--accent-primary);
+    border-radius: 6px;
+    font-weight: 500;
   }
   .gh-btn-primary:hover:not(:disabled) {
     background-color: var(--accent-hover);
-    background-image: linear-gradient(115deg, var(--accent-hover), color-mix(in srgb, var(--accent-hover) 78%, var(--saffron-primary)));
-    box-shadow: 0 5px 12px color-mix(in srgb, var(--accent-primary) 23%, transparent);
-    transform: translateY(-1px);
+    border-color: var(--accent-hover);
   }
-  .gh-btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .gh-btn-primary:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .gh-btn-secondary {
-    background-color: color-mix(in srgb, var(--surface-primary) 94%, var(--accent-primary));
+    background-color: var(--surface-elevated);
     color: var(--text-primary);
-    border: 1px solid color-mix(in srgb, var(--accent-primary) 38%, var(--border));
-    border-radius: 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
     font-weight: 500;
   }
   .gh-btn-secondary:hover:not(:disabled) {
-    background-color: var(--accent-primary);
-    color: var(--on-accent);
-    border-color: var(--accent-primary);
-    transform: translateY(-1px);
+    background-color: var(--surface-secondary);
+    border-color: color-mix(in srgb, var(--text-muted) 45%, var(--border));
   }
-  .gh-btn-secondary:disabled { opacity: 0.5; cursor: not-allowed; }
+  .gh-btn-secondary:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .gh-btn-ghost {
     background-color: transparent;
@@ -344,7 +344,6 @@ html.theme-night {
     color: var(--text-primary);
   }
 
-  /* Selected list item / active tool: turquoise fill with teal text */
   .gh-active {
     background-color: var(--selected-bg);
     color: var(--accent-text);
@@ -355,24 +354,24 @@ html.theme-night {
     background-color: var(--surface-elevated);
     color: var(--text-primary);
     border: 1px solid var(--border);
-    border-radius: 7px;
+    border-radius: 6px;
   }
   .gh-input:focus {
     outline: none;
     border-color: var(--accent-turquoise);
-    box-shadow: 0 0 0 2px var(--accent-soft);
+    box-shadow: 0 0 0 3px var(--accent-soft);
   }
 
-  /* Section label (quiet, not shouty uppercase) */
+  /* Section label — small caps instrument label */
   .gh-label {
-    font-size: 14px;
+    font-size: 11.5px;
     font-weight: 600;
-    color: var(--text-secondary);
-    letter-spacing: 0.01em;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
   }
 }
 
-/* Shared finishing details across every routed page. */
 h1.gh-text-primary,
 h3.gh-text-primary {
   color: var(--heading-primary);
@@ -382,37 +381,25 @@ h2.gh-text-primary {
   color: var(--heading-secondary);
 }
 
-/* Improve dense controls and data labels across every page. */
-.text-xs { font-size: 13px; line-height: 1.45; }
-.text-sm { font-size: 15px; line-height: 1.45; }
-[class*="text-[10"], [class*="text-[11"] { font-size: 13px; line-height: 1.45; }
-[class*="text-[12"] { font-size: 14px; line-height: 1.45; }
-[class*="text-[13"] { font-size: 15px; line-height: 1.45; }
-[class*="text-[14"] { font-size: 16px; line-height: 1.45; }
-[class*="text-[15"] { font-size: 17px; line-height: 1.4; }
-[class*="text-[16"] { font-size: 18px; line-height: 1.4; }
-[class*="text-[17"] { font-size: 19px; line-height: 1.35; }
-[class*="text-[18"] { font-size: 20px; line-height: 1.35; }
-[class*="text-[19"] { font-size: 21px; line-height: 1.3; }
-[class*="text-[20"] { font-size: 22px; line-height: 1.3; }
-[class*="text-[22"] { font-size: 24px; line-height: 1.25; }
+/* Dense-UI type scale: lifts tiny arbitrary sizes to readable minimums */
+.text-xs { font-size: 12.5px; line-height: 1.45; }
+.text-sm { font-size: 14px; line-height: 1.45; }
+[class*="text-[10"], [class*="text-[11"] { font-size: 12.5px; line-height: 1.45; }
+[class*="text-[12"] { font-size: 13px; line-height: 1.45; }
+[class*="text-[13"] { font-size: 14px; line-height: 1.45; }
+[class*="text-[14"] { font-size: 15px; line-height: 1.45; }
+[class*="text-[15"] { font-size: 16px; line-height: 1.4; }
+[class*="text-[16"] { font-size: 17px; line-height: 1.4; }
+[class*="text-[17"] { font-size: 18px; line-height: 1.35; }
+[class*="text-[18"] { font-size: 19px; line-height: 1.35; }
+[class*="text-[19"] { font-size: 20px; line-height: 1.3; }
+[class*="text-[20"] { font-size: 21px; line-height: 1.3; }
+[class*="text-[22"] { font-size: 23px; line-height: 1.25; }
 
+/* Bordered cards: hairline + soft float, no tinted glow */
 .gh-surface-primary.border[class*="rounded-"] {
-  border-color: color-mix(in srgb, var(--border) 78%, var(--saffron-primary));
-  box-shadow: 0 3px 12px color-mix(in srgb, var(--accent-primary) 6%, transparent),
-    0 1px 0 color-mix(in srgb, var(--surface-elevated) 76%, transparent) inset;
-}
-
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
-select:focus,
-textarea:focus,
-.gh-input:focus {
-  border-color: var(--saffron-primary);
-  box-shadow: 0 0 0 3px var(--saffron-soft);
-}
-
-:focus-visible {
-  outline-color: var(--saffron-primary);
+  border-color: var(--border);
+  box-shadow: 0 1px 2px rgba(17, 24, 27, 0.04);
 }
 
 /* OpenLayers: never tint basemaps or satellite imagery */
@@ -421,13 +408,11 @@ textarea:focus,
   filter: none !important;
 }
 
-/* Hide built-in OpenLayers top-left zoom/rotate in favor of Google Earth bottom-right navigation cluster */
 .ol-zoom,
 .ol-rotate {
   display: none !important;
 }
 
-/* Theme-aware OpenLayers built-in controls (attribution) */
 .ol-control button {
   background-color: var(--surface-primary) !important;
   color: var(--text-secondary) !important;
@@ -447,173 +432,97 @@ textarea:focus,
 }
 
 /* ============================================================================
-   GOOGLE EARTH + YOUTUBE AMBIENT THEME SYSTEM
-   Both header and footer share one unified dynamic ambient glow sampled from
-   the center of the map canvas (warm olive over land, deep blue-teal over ocean).
+   INSTRUMENT CHROME
+   Header, footer and map controls share one solid ink treatment so the
+   imagery carries all of the color.
    ============================================================================ */
 
 .gh-ambient-header {
-  background-color: rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.28);
-  background-image:
-    radial-gradient(
-      ellipse 82% 240% at 50% 55%,
-      rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.58) 0%,
-      rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.34) 58%,
-      rgba(10, 18, 22, 0.44) 100%
-    ),
-    linear-gradient(
-      90deg,
-      rgba(10, 18, 22, 0.36) 0%,
-      rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.42) 50%,
-      rgba(10, 18, 22, 0.36) 100%
-    );
-  backdrop-filter: blur(22px) saturate(175%);
-  -webkit-backdrop-filter: blur(22px) saturate(175%);
-  border-bottom: 1px solid rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.48);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset;
-  transition:
-    background-color 550ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-image 550ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 550ms ease;
+  background-color: var(--chrome-glass);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-bottom: 1px solid var(--chrome-line);
 }
 
 .gh-ambient-footer {
-  background-color: rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.30);
-  background-image:
-    radial-gradient(
-      ellipse 82% 250% at 50% 45%,
-      rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.62) 0%,
-      rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.36) 58%,
-      rgba(10, 18, 22, 0.44) 100%
-    ),
-    linear-gradient(
-      90deg,
-      rgba(10, 18, 22, 0.36) 0%,
-      rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.44) 50%,
-      rgba(10, 18, 22, 0.36) 100%
-    );
-  backdrop-filter: blur(22px) saturate(175%);
-  -webkit-backdrop-filter: blur(22px) saturate(175%);
-  border-top: 1px solid rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.50);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.08) inset;
-  transition:
-    background-color 550ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-image 550ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 550ms ease;
+  background-color: var(--chrome-glass);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-top: 1px solid var(--chrome-line);
 }
 
-/* Google Earth Top-Left Floating Search Bar */
 .gh-earth-search {
-  background: linear-gradient(
-    135deg,
-    rgba(19, 26, 30, 0.84) 0%,
-    rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.20) 100%
-  );
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
-  transition: border-color 200ms ease, box-shadow 200ms ease, background 500ms ease;
+  background-color: var(--chrome-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
 .gh-earth-search:focus-within {
-  border-color: #2dd4bf;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), 0 0 0 2px rgba(45, 212, 191, 0.22);
+  border-color: var(--chrome-accent);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36), 0 0 0 3px rgba(140, 203, 230, 0.18);
 }
 
-/* Google Earth Left Floating Tool Stack Buttons (muted sandstone / ambient glass) */
 .gh-earth-tool-btn {
-  background: linear-gradient(
-    145deg,
-    rgba(30, 33, 32, 0.82) 0%,
-    rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.26) 100%
-  );
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: rgba(240, 246, 245, 0.88);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
-  transition: all 180ms ease;
+  background-color: var(--chrome-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--chrome-text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .gh-earth-tool-btn:hover {
-  background: linear-gradient(
-    145deg,
-    rgba(38, 44, 43, 0.92) 0%,
-    rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.36) 100%
-  );
-  border-color: rgba(255, 255, 255, 0.3);
+  background-color: rgba(34, 43, 48, 0.94);
+  border-color: rgba(255, 255, 255, 0.22);
   color: #ffffff;
-  transform: translateY(-1px);
 }
 
 .gh-earth-tool-btn-active {
-  background: linear-gradient(
-    145deg,
-    rgba(17, 56, 56, 0.9) 0%,
-    rgba(45, 212, 191, 0.25) 100%
-  ) !important;
-  border-color: #2dd4bf !important;
-  color: #2dd4bf !important;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45), 0 0 12px rgba(45, 212, 191, 0.25) !important;
+  background-color: rgba(30, 106, 141, 0.9) !important;
+  border-color: var(--chrome-accent) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34) !important;
 }
 
-/* Google Earth Bottom-Right Compass, Zoom & View Controls (deep blue-green glass) */
 .gh-earth-nav-surface {
-  background: linear-gradient(
-    155deg,
-    rgba(16, 29, 33, 0.86) 0%,
-    rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.22) 100%
-  );
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  color: rgba(236, 245, 244, 0.92);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.46);
-  transition: all 200ms ease;
+  background-color: var(--chrome-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--chrome-text);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
 }
 
-/* Floating Glass Drawers for Discovery & Scenes */
 .gh-earth-drawer {
-  background: linear-gradient(
-    170deg,
-    rgba(13, 21, 24, 0.92) 0%,
-    rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.16) 100%
-  );
-  background-color: rgba(12, 19, 22, 0.88);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.62);
+  background-color: rgba(20, 27, 31, 0.94);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.5);
 }
 
-/* Small Left Icon Sidebar (ambient frosted glass rail housing all map tool icons) */
 .gh-earth-sidebar {
-  background-color: rgba(10, 17, 20, 0.62);
-  background-image: linear-gradient(
-    180deg,
-    rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.24) 0%,
-    rgba(10, 17, 20, 0.72) 50%,
-    rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.26) 100%
-  );
-  backdrop-filter: blur(20px) saturate(165%);
-  -webkit-backdrop-filter: blur(20px) saturate(165%);
-  border-right: 1px solid rgba(var(--ambient-r), var(--ambient-g), var(--ambient-b), 0.36);
-  box-shadow: 2px 0 16px rgba(0, 0, 0, 0.28);
-  transition: background-image 550ms ease, border-color 550ms ease;
+  background-color: var(--chrome-glass);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  border-right: 1px solid var(--chrome-line);
 }
 
 .gh-sidebar-icon-btn {
   min-inline-size: 36px;
   min-block-size: 36px;
-  border-radius: 9px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  color: rgba(232, 242, 240, 0.84);
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--chrome-muted);
+  background: transparent;
+  border: 1px solid transparent;
   cursor: pointer;
   flex-shrink: 0;
 }
@@ -622,104 +531,99 @@ textarea:focus,
   .gh-sidebar-icon-btn,
   .gh-sidebar-discover-btn,
   .gh-gmaps-layer-tile {
-    transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, box-shadow 160ms ease, transform 140ms ease;
+    transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
   }
 }
 
 .gh-sidebar-icon-btn:focus-visible,
 .gh-sidebar-discover-btn:focus-visible,
 .gh-gmaps-layer-tile:focus-visible {
-  outline: 2px solid #2dd4bf;
+  outline: 2px solid var(--chrome-accent);
   outline-offset: 2px;
 }
 
 @media (hover: hover) {
   .gh-sidebar-icon-btn:hover {
-    background: rgba(255, 255, 255, 0.13);
-    border-color: rgba(255, 255, 255, 0.24);
+    background: rgba(255, 255, 255, 0.07);
     color: #ffffff;
   }
 }
 
 .gh-sidebar-icon-btn-active,
 .gh-sidebar-icon-btn[aria-pressed="true"] {
-  background: rgba(45, 212, 191, 0.2) !important;
-  border-color: rgba(45, 212, 191, 0.8) !important;
-  color: #2dd4bf !important;
-  box-shadow: 0 0 12px rgba(45, 212, 191, 0.24);
+  background: rgba(140, 203, 230, 0.14) !important;
+  border-color: rgba(140, 203, 230, 0.4) !important;
+  color: var(--chrome-accent) !important;
 }
 
-/* Distinct circular pill style for Discovery Catalogue & Discovered Scenes Queue */
+/* Discovery & scene queue: ochre marker treatment */
 .gh-sidebar-discover-btn {
   min-inline-size: 36px;
   min-block-size: 36px;
-  border-radius: 9999px;
+  border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   position: relative;
-  color: rgba(253, 224, 155, 0.92);
-  background: linear-gradient(145deg, rgba(229, 175, 53, 0.16), rgba(229, 175, 53, 0.06));
-  border: 1px solid rgba(229, 175, 53, 0.36);
+  color: var(--marker);
+  background: transparent;
+  border: 1px solid rgba(217, 161, 74, 0.32);
   cursor: pointer;
   flex-shrink: 0;
 }
 
 @media (hover: hover) {
   .gh-sidebar-discover-btn:hover {
-    background: linear-gradient(145deg, rgba(229, 175, 53, 0.28), rgba(229, 175, 53, 0.14));
-    border-color: rgba(246, 206, 107, 0.72);
-    color: #fff6db;
+    background: rgba(217, 161, 74, 0.12);
+    border-color: rgba(217, 161, 74, 0.6);
+    color: #f0c27a;
   }
 }
 
 .gh-sidebar-discover-btn-active,
 .gh-sidebar-discover-btn[aria-pressed="true"] {
-  background: linear-gradient(145deg, rgba(229, 175, 53, 0.34), rgba(229, 175, 53, 0.18)) !important;
-  border-color: #f4c553 !important;
-  color: #fff3cc !important;
-  box-shadow: 0 0 14px rgba(229, 175, 53, 0.32);
+  background: rgba(217, 161, 74, 0.18) !important;
+  border-color: var(--marker) !important;
+  color: #f0c27a !important;
 }
 
 .gh-sidebar-icon-btn-danger {
-  color: rgba(253, 164, 175, 0.9);
+  color: #e8a19b;
 }
 
 @media (hover: hover) {
   .gh-sidebar-icon-btn-danger:hover {
-    background: rgba(244, 63, 94, 0.2);
-    border-color: rgba(244, 63, 94, 0.55);
-    color: #fecdd3;
+    background: rgba(224, 141, 134, 0.16);
+    border-color: rgba(224, 141, 134, 0.45);
+    color: #f6cdc9;
   }
 }
 
-/* Google Maps-style Layer Picker Tiles */
+/* Basemap picker tiles */
 .gh-gmaps-layer-tile {
   position: relative;
-  border-radius: 10px;
-  border: 1.5px solid var(--gh-border);
-  background: var(--gh-surface-secondary);
+  border-radius: 8px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-secondary);
   cursor: pointer;
   text-align: center;
 }
 
 @media (hover: hover) {
   .gh-gmaps-layer-tile:hover {
-    border-color: rgba(45, 212, 191, 0.55);
-    background: var(--gh-surface-primary);
+    border-color: var(--accent-border);
+    background: var(--surface-primary);
   }
 }
 
 .gh-gmaps-layer-tile[aria-pressed="true"] {
-  border-color: #14b8a6;
-  background: rgba(20, 184, 166, 0.12);
-  box-shadow: 0 0 0 1px rgba(20, 184, 166, 0.25);
+  border-color: var(--accent-turquoise);
+  background: var(--accent-soft);
 }
 
 .gh-gmaps-layer-tile-sky[aria-pressed="true"] {
-  border-color: #38bdf8;
-  background: rgba(56, 189, 248, 0.14);
-  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.3);
+  border-color: var(--accent-turquoise);
+  background: var(--accent-soft);
 }
 
 @media (forced-colors: active) {
@@ -738,8 +642,8 @@ textarea:focus,
   min-block-size: 24px;
   padding: 2px;
   border-radius: 6px;
-  border: 1px solid var(--gh-border-strong, rgba(148, 163, 184, 0.45));
-  background: var(--gh-surface-primary);
+  border: 1px solid var(--border);
+  background: var(--surface-primary);
   cursor: pointer;
   forced-color-adjust: none;
   flex-shrink: 0;
@@ -760,7 +664,7 @@ textarea:focus,
 }
 
 .gh-color-swatch-input:focus-visible {
-  outline: 2px solid #2dd4bf;
+  outline: 2px solid var(--accent-turquoise);
   outline-offset: 2px;
 }
 
@@ -775,4 +679,69 @@ textarea:focus,
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Find scenes panel: step markers, area tiles, and quick chips */
+.gh-step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface-secondary);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.gh-step-dot-done {
+  border-color: var(--accent-primary);
+  background: var(--accent-primary);
+  color: var(--on-accent);
+}
+
+.gh-area-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px 4px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s, background-color 0.15s, color 0.15s;
+}
+.gh-area-tile svg {
+  color: var(--accent-text);
+}
+.gh-area-tile:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+}
+.gh-area-tile:focus-visible,
+.gh-area-tile:focus-within {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.gh-chip {
+  padding: 4px 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+.gh-chip:hover {
+  border-color: var(--accent-border);
+  color: var(--accent-text);
 }

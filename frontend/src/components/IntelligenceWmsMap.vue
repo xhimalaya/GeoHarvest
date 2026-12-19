@@ -584,7 +584,7 @@ interface PointInspection {
 
 const PRESET_PALETTES = [
   { name: 'Cryosphere Snow', colors: ['#1e293b', '#0f766e', '#0284c7', '#38bdf8', '#bae6fd', '#ffffff'] },
-  { name: 'Thermal LST', colors: ['#172554', '#2563eb', '#2dd4bf', '#facc15', '#ea580c', '#991b1b'] },
+  { name: 'Thermal LST', colors: ['#172554', '#2563eb', '#8CCBE6', '#facc15', '#ea580c', '#991b1b'] },
   { name: 'Flood Hazard', colors: ['#0f172a', '#1e3a8a', '#0891b2', '#eab308', '#f97316', '#b91c1c'] },
   { name: 'Viridis', colors: ['#440154', '#3b528b', '#21918c', '#5ec962', '#fde725'] },
 ]
@@ -936,8 +936,8 @@ onMounted(() => {
       new VectorLayer({
         source: vectorSource,
         style: new Style({
-          stroke: new Stroke({ color: '#2DD4BF', width: 2.2 }),
-          fill: new Fill({ color: 'rgba(45, 212, 191, 0.05)' }),
+          stroke: new Stroke({ color: '#8CCBE6', width: 2.2 }),
+          fill: new Fill({ color: 'rgba(140, 203, 230, 0.05)' }),
         }),
       }),
     ],
@@ -967,7 +967,7 @@ onUnmounted(() => {
   flex-direction: column;
   min-width: 0;
   height: 100%;
-  --brand-accent: var(--accent-turquoise, #14b8a6);
+  --brand-accent: var(--accent-turquoise, #1E6A8D);
   color-scheme: light dark;
 }
 .panel-head {
@@ -1033,7 +1033,7 @@ onUnmounted(() => {
   color: var(--text-secondary);
 }
 .bm-btn-active {
-  background: rgba(45, 212, 191, 0.2);
+  background: rgba(140, 203, 230, 0.2);
   color: var(--brand-accent);
   font-weight: 600;
 }
@@ -1109,7 +1109,7 @@ onUnmounted(() => {
 .brand-checkbox {
   accent-color: var(--brand-accent);
 }
-@supports not (accent-color: #14b8a6) {
+@supports not (accent-color: #1E6A8D) {
   .brand-range {
     -webkit-appearance: none;
     appearance: none;

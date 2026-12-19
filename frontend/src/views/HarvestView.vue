@@ -29,7 +29,7 @@
         <div class="flex items-center space-x-2 min-w-0">
           <Search class="w-4 h-4 shrink-0 gh-accent" />
           <h2 class="text-[14px] font-semibold gh-text-primary truncate">
-            Discovery
+            Find scenes
           </h2>
         </div>
 
@@ -74,364 +74,204 @@
       </div>
 
       <!-- Scrollable Discovery Sections (Typography & Subtle Dividers — No Nested Cards) -->
-      <div class="flex-1 overflow-y-auto px-4 py-4 space-y-5 text-[13px]">
+      <div class="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-6 text-[13px]">
         <!-- SATELLITE DISCOVERY -->
         <template v-if="harvestStore.discoveryMode === 'satellite'">
-          <!-- SECTION 1: AREA & SOURCE -->
-          <section class="space-y-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-[13.5px] font-semibold gh-text-primary">Area &amp; Source</h3>
-              <span
-                v-if="harvestStore.hasAoi"
-                class="text-[12px] font-mono gh-accent flex items-center space-x-1.5"
-              >
-                <span class="w-1.5 h-1.5 rounded-full gh-accent-bg"></span>
-                <span>AOI Active</span>
-              </span>
-              <span v-else class="text-[12px] font-mono gh-text-muted">No AOI set</span>
+          <!-- STEP 1: WHERE -->
+          <section class="flex flex-col gap-3" aria-labelledby="find-step-area">
+            <div class="flex items-center gap-2.5">
+              <span :class="['gh-step-dot', harvestStore.hasAoi ? 'gh-step-dot-done' : '']" aria-hidden="true">1</span>
+              <h3 id="find-step-area" class="text-[14px] font-semibold gh-text-primary">Choose an area</h3>
             </div>
 
-            <!-- Quick Spatial Actions: Draw Box, Draw Polygon, Ladakh Preset, Upload GeoJSON -->
-            <div class="grid grid-cols-3 gap-1.5">
+            <div
+              v-if="harvestStore.hasAoi"
+              class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-[8px] gh-surface-secondary border gh-border"
+            >
+              <div class="min-w-0 flex flex-col">
+                <span class="text-[13px] font-medium gh-text-primary truncate">
+                  {{ harvestStore.aoiName || 'Drawn area' }}
+                </span>
+                <span v-if="harvestStore.aoiAnalysis" class="text-[12px] gh-text-muted">
+                  {{ Math.round(harvestStore.aoiAnalysis.area_km2).toLocaleString() }} km&sup2;
+                </span>
+              </div>
               <button
                 type="button"
-                @click="harvestStore.triggerMapCommand('Box')"
-                class="py-1.5 px-1.5 rounded-[6px] gh-btn-secondary text-[12px] whitespace-nowrap flex items-center justify-center space-x-1 cursor-pointer"
+                @click="harvestStore.clearAoi()"
+                class="text-[12.5px] font-medium gh-text-secondary hover:gh-error cursor-pointer shrink-0"
               >
-                <Square class="w-3.5 h-3.5 shrink-0 gh-text-secondary" />
-                <span>Draw Box</span>
+                Clear
               </button>
-              <button
-                type="button"
-                @click="harvestStore.triggerMapCommand('Polygon')"
-                class="py-1.5 px-1.5 rounded-[6px] gh-btn-secondary text-[12px] whitespace-nowrap flex items-center justify-center space-x-1 cursor-pointer"
-              >
-                <Pentagon class="w-3.5 h-3.5 shrink-0 gh-text-secondary" />
-                <span>Polygon</span>
-              </button>
+            </div>
+
+            <template v-else>
+              <div class="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  @click="harvestStore.triggerMapCommand('Box')"
+                  class="gh-area-tile"
+                >
+                  <Square class="w-5 h-5" />
+                  <span>Draw box</span>
+                </button>
+                <button
+                  type="button"
+                  @click="harvestStore.triggerMapCommand('Polygon')"
+                  class="gh-area-tile"
+                >
+                  <Pentagon class="w-5 h-5" />
+                  <span>Draw shape</span>
+                </button>
+                <label class="gh-area-tile">
+                  <FolderUp class="w-5 h-5" />
+                  <span>Upload file</span>
+                  <input type="file" accept=".geojson,.json,.kml,.wkt" class="sr-only" @change="handleFileUpload" />
+                </label>
+              </div>
+
               <button
                 type="button"
                 @click="harvestStore.loadLadakhSample()"
-                class="py-1.5 px-1.5 rounded-[6px] gh-btn-secondary text-[12px] whitespace-nowrap flex items-center justify-center space-x-1 cursor-pointer"
+                class="self-start flex items-center gap-1.5 text-[12.5px] gh-accent hover:underline cursor-pointer"
               >
-                <Mountain class="w-3.5 h-3.5 shrink-0 gh-text-secondary" />
-                <span>Ladakh</span>
+                <Mountain class="w-3.5 h-3.5" />
+                <span>Or try the Ladakh example area</span>
               </button>
-            </div>
-
-            <!-- Active AOI Metadata (Area & CRS) -->
-            <div
-              v-if="harvestStore.hasAoi && harvestStore.aoiAnalysis"
-              class="py-2.5 px-3 rounded-[8px] gh-surface-secondary space-y-1.5 text-[12.5px]"
-            >
-              <div class="flex items-center justify-between">
-                <span class="gh-text-secondary">Boundary</span>
-                <span class="font-medium gh-text-primary truncate max-w-[160px]">
-                  {{ harvestStore.aoiName || 'Drawn AOI' }}
-                </span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="gh-text-secondary">Area</span>
-                <span class="font-mono font-semibold gh-saffron">
-                  {{ harvestStore.aoiAnalysis.area_km2.toLocaleString() }} km&sup2;
-                </span>
-              </div>
-              <div class="flex items-center justify-between">
-                <span class="gh-text-secondary">CRS</span>
-                <span class="font-mono gh-text-primary">{{ harvestStore.aoiAnalysis.crs }}</span>
-              </div>
-              <div class="pt-1.5 border-t gh-divider flex items-center justify-between">
-                <button
-                  type="button"
-                  @click="harvestStore.downloadAoiGeoJson()"
-                  class="text-[12px] gh-accent hover:underline font-medium cursor-pointer flex items-center space-x-1"
-                >
-                  <Download class="w-3.5 h-3.5" />
-                  <span>Export GeoJSON</span>
-                </button>
-                <button
-                  type="button"
-                  @click="harvestStore.clearAoi()"
-                  class="text-[12px] gh-error hover:underline font-medium cursor-pointer"
-                >
-                  Clear AOI
-                </button>
-              </div>
-            </div>
-
-            <!-- Upload GeoJSON & Saved AOIs -->
-            <div class="space-y-2">
-              <label
-                class="w-full py-1.5 px-3 rounded-[7px] gh-btn-secondary text-[12.5px] flex items-center justify-center space-x-1.5 cursor-pointer"
-              >
-                <FolderUp class="w-3.5 h-3.5 gh-text-secondary" />
-                <span>Upload GeoJSON / KML</span>
-                <input type="file" accept=".geojson,.json,.kml,.wkt" class="hidden" @change="handleFileUpload" />
-              </label>
 
               <SearchableSelect
                 v-if="harvestStore.savedAois.length > 0"
                 v-model="selectedPastAoiId"
                 :options="pastAoiOptions"
-                placeholder="Saved AOIs..."
-                search-placeholder="Search saved boundaries..."
+                placeholder="Use a saved area..."
+                search-placeholder="Search saved areas..."
                 size="sm"
                 @change="onPastAoiSelected"
               />
-            </div>
-
-            <!-- Saved AOIs Quick List -->
-            <div v-if="harvestStore.savedAois.length > 0" class="space-y-1 pt-1">
-              <div class="flex items-center justify-between text-[12px] gh-text-muted">
-                <span>Saved Boundaries</span>
-                <span class="font-mono">{{ harvestStore.savedAois.length }}</span>
-              </div>
-              <div class="max-h-28 overflow-y-auto divide-y gh-divide border-t border-b gh-divider">
-                <div
-                  v-for="item in harvestStore.savedAois"
-                  :key="item.id"
-                  class="py-1.5 flex items-center justify-between text-[12.5px]"
-                >
-                  <button
-                    type="button"
-                    class="truncate flex-1 text-left mr-2 gh-text-primary hover:gh-accent cursor-pointer"
-                    @click="onSelectSavedItem(item)"
-                  >
-                    <span>{{ item.name }}</span>
-                    <span class="ml-1.5 font-mono text-[11.5px] gh-text-muted">
-                      {{ Math.round(item.area_km2).toLocaleString() }} km&sup2;
-                    </span>
-                  </button>
-                  <div class="flex items-center space-x-1 shrink-0">
-                    <a
-                      :href="item.download_url"
-                      :download="item.file_name || 'aoi.geojson'"
-                      class="p-1 gh-text-secondary hover:gh-accent"
-                      title="Download GeoJSON"
-                    >
-                      <Download class="w-3.5 h-3.5" />
-                    </a>
-                    <button
-                      type="button"
-                      @click="onDeleteSavedAoi(item.id)"
-                      class="p-1 gh-text-muted hover:gh-error cursor-pointer"
-                      title="Delete Saved AOI"
-                    >
-                      <Trash2 class="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- Data Provider -->
-            <div class="space-y-1.5 pt-1">
-              <div class="flex items-center justify-between">
-                <label class="gh-label">Data Provider</label>
-                <div class="flex items-center space-x-2 text-[12px]">
-                  <button
-                    type="button"
-                    @click="harvestStore.isWmsModalOpen = true"
-                    class="gh-accent hover:underline font-medium cursor-pointer"
-                  >
-                    WMS
-                  </button>
-                  <span class="gh-text-muted">&middot;</span>
-                  <button
-                    type="button"
-                    @click="openCredentialsForCurrent"
-                    class="gh-accent hover:underline font-medium cursor-pointer"
-                  >
-                    Connectors
-                  </button>
-                </div>
-              </div>
-
-              <SearchableSelect
-                :model-value="harvestStore.providerId"
-                :options="providerOptions"
-                @change="harvestStore.setProvider"
-                placeholder="Select data provider..."
-                search-placeholder="Search providers..."
-                size="sm"
-              />
-
-              <p v-if="currentSourceStatus" class="text-[12px] gh-text-secondary flex items-center space-x-1.5">
-                <span class="w-1.5 h-1.5 rounded-full gh-accent-bg"></span>
-                <span>{{ currentSourceStatus }}</span>
-              </p>
-            </div>
+            </template>
           </section>
 
-          <!-- SECTION 2: SATELLITE & DATES -->
-          <section class="pt-4 border-t gh-divider space-y-3">
-            <div class="flex items-center justify-between">
-              <h3 class="text-[13.5px] font-semibold gh-text-primary">Satellite &amp; Dates</h3>
-              <span class="text-[12px] font-mono gh-text-muted">
-                {{ harvestStore.filteredSatellites.length }} missions
-              </span>
+          <!-- STEP 2: WHAT -->
+          <section class="flex flex-col gap-3" aria-labelledby="find-step-imagery">
+            <div class="flex items-center gap-2.5">
+              <span :class="['gh-step-dot', harvestStore.currentSatellite ? 'gh-step-dot-done' : '']" aria-hidden="true">2</span>
+              <h3 id="find-step-imagery" class="text-[14px] font-semibold gh-text-primary">Pick imagery</h3>
             </div>
 
-            <!-- Sensor Domain -->
-            <div class="space-y-1">
-              <label class="gh-label block">Sensor Domain</label>
-              <SearchableSelect
-                :model-value="harvestStore.selectedDomain"
-                :options="domainOptions"
-                @change="harvestStore.setDomain"
-                placeholder="Select domain..."
-                search-placeholder="Search domains..."
-                size="sm"
-              />
-            </div>
-
-            <!-- Agency Filter & Keyword Search -->
-            <div class="grid grid-cols-2 gap-2">
-              <div class="space-y-1 col-span-2">
-                <label class="gh-label block">Space Agency</label>
-                <SearchableSelect
-                  v-model="harvestStore.selectedAgency"
-                  :options="agencyOptions"
-                  placeholder="All Space Agencies"
-                  search-placeholder="Filter agency (ESA, USGS, ISRO, JAXA...)"
-                  size="sm"
-                />
-              </div>
-              <div class="col-span-2 relative">
-                <input
-                  v-model="harvestStore.catalogQuery"
-                  type="text"
-                  placeholder="Filter missions, sensors, or bands..."
-                  class="w-full gh-input pl-8 pr-6 py-1.5 text-[13px]"
-                />
-                <Search class="w-3.5 h-3.5 gh-text-muted absolute left-2.5 top-2.5" />
-                <button
-                  v-if="harvestStore.catalogQuery"
-                  type="button"
-                  @click="harvestStore.catalogQuery = ''"
-                  class="absolute right-2 top-1.5 gh-text-muted hover:gh-text-primary text-xs cursor-pointer"
-                >
-                  &times;
-                </button>
-              </div>
-            </div>
-
-            <!-- Satellite Mission & Resolution -->
-            <div class="space-y-1.5">
-              <div class="flex items-center justify-between">
-                <label class="gh-label">Satellite Mission</label>
-                <span
-                  v-if="harvestStore.currentSatellite"
-                  class="text-[12px] font-mono gh-accent"
-                >
-                  {{ harvestStore.currentSatellite.sensor_type }} &middot;
-                  {{
-                    harvestStore.currentSatellite.resolution_meters > 0
-                      ? `${harvestStore.currentSatellite.resolution_meters}m`
-                      : 'Vector'
-                  }}
-                </span>
-              </div>
-
+            <div class="flex flex-col gap-1.5">
+              <label class="text-[12.5px] gh-text-secondary">Satellite</label>
               <SearchableSelect
                 v-if="harvestStore.filteredSatellites.length > 0"
                 :model-value="harvestStore.selectedSatelliteId"
                 :options="satelliteOptions"
                 @change="harvestStore.selectSatellite"
-                placeholder="Select mission..."
-                search-placeholder="Search missions..."
+                placeholder="Choose a satellite..."
+                search-placeholder="Search satellites..."
                 size="sm"
               />
-              <div v-else class="py-2 text-[12.5px] gh-text-muted">
-                No missions match the selected filters.
-              </div>
-
-              <div v-if="harvestStore.currentSatellite" class="pt-1 space-y-1">
-                <p class="text-[12.5px] gh-text-secondary leading-snug line-clamp-2">
-                  {{ harvestStore.currentSatellite.description }}
-                </p>
-                <div class="flex items-center justify-between text-[12px]">
-                  <span class="font-mono gh-text-muted">
-                    {{ harvestStore.currentSatellite.bands.length }} spectral bands
-                  </span>
-                  <button
-                    type="button"
-                    @click="harvestStore.openCatalogModal()"
-                    class="gh-accent hover:underline font-medium cursor-pointer"
-                  >
-                    Mission Specifications &rarr;
-                  </button>
-                </div>
-              </div>
+              <p v-else class="text-[12.5px] gh-text-muted leading-relaxed">
+                No satellites available yet. Pick a sensor type under More options.
+              </p>
+              <p v-if="harvestStore.currentSatellite" class="text-[12px] gh-text-muted">
+                {{ harvestStore.currentSatellite.sensor_type }} &middot;
+                {{
+                  harvestStore.currentSatellite.resolution_meters > 0
+                    ? `${harvestStore.currentSatellite.resolution_meters} m resolution`
+                    : 'Vector data'
+                }}
+              </p>
             </div>
 
-            <!-- Start and End Dates -->
-            <div class="space-y-1.5">
-              <label class="gh-label block">Acquisition Dates</label>
-              <div v-if="harvestStore.supportsDatetimeFilter" class="space-y-2">
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <span class="text-[12px] gh-text-muted block mb-0.5">Start</span>
-                    <input
-                      v-model="harvestStore.startDate"
-                      type="date"
-                      class="w-full gh-input px-2 py-1.5 font-mono text-[12.5px]"
-                    />
-                  </div>
-                  <div>
-                    <span class="text-[12px] gh-text-muted block mb-0.5">End</span>
-                    <input
-                      v-model="harvestStore.endDate"
-                      type="date"
-                      class="w-full gh-input px-2 py-1.5 font-mono text-[12.5px]"
-                    />
-                  </div>
-                </div>
-
-                <div class="grid grid-cols-3 gap-1.5 text-[12px]">
-                  <button
-                    type="button"
-                    @click="setDatePreset(30)"
-                    class="py-1 rounded-[6px] gh-btn-secondary cursor-pointer"
-                  >
-                    Last 30d
-                  </button>
-                  <button
-                    type="button"
-                    @click="setDatePreset(90)"
-                    class="py-1 rounded-[6px] gh-btn-secondary cursor-pointer"
-                  >
-                    Last 90d
-                  </button>
-                  <button
-                    type="button"
-                    @click="setSummer2024"
-                    class="py-1 rounded-[6px] gh-btn-secondary cursor-pointer truncate"
-                  >
-                    Summer '24
-                  </button>
-                </div>
-              </div>
-              <div v-else class="text-[12.5px] gh-text-secondary">
-                Global static elevation / reference dataset.
-              </div>
-            </div>
-
-            <!-- Cloud Cover -->
-            <div class="space-y-1.5">
-              <div class="flex items-center justify-between">
-                <label class="gh-label">Cloud Cover</label>
-                <span
-                  v-if="harvestStore.supportsCloudFilter"
-                  class="text-[12.5px] font-mono font-semibold gh-accent"
-                >
-                  &le; {{ harvestStore.maxCloudCover }}%
-                </span>
-                <span v-else class="text-[12px] font-mono gh-text-muted">N/A</span>
-              </div>
-
-              <div v-if="harvestStore.supportsCloudFilter" class="space-y-1">
+            <div v-if="harvestStore.supportsDatetimeFilter" class="flex flex-col gap-1.5">
+              <span class="text-[12.5px] gh-text-secondary">Dates</span>
+              <div class="flex items-center gap-1.5">
                 <input
+                  v-model="harvestStore.startDate"
+                  type="date"
+                  aria-label="Start date"
+                  class="min-w-0 flex-1 gh-input px-2 py-1.5 text-[12.5px]"
+                />
+                <span class="text-[12px] gh-text-muted" aria-hidden="true">to</span>
+                <input
+                  v-model="harvestStore.endDate"
+                  type="date"
+                  aria-label="End date"
+                  class="min-w-0 flex-1 gh-input px-2 py-1.5 text-[12.5px]"
+                />
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button type="button" @click="setDatePreset(30)" class="gh-chip">Last 30 days</button>
+                <button type="button" @click="setDatePreset(90)" class="gh-chip">Last 90 days</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- MORE OPTIONS (collapsed by default) -->
+          <details class="group border-t gh-divider pt-3">
+            <summary class="flex items-center justify-between cursor-pointer list-none [&::-webkit-details-marker]:hidden text-[13px] font-medium gh-text-secondary hover:gh-text-primary">
+              <span>More options</span>
+              <ChevronRight class="w-4 h-4 transition-transform group-open:rotate-90" />
+            </summary>
+
+            <div class="flex flex-col gap-4 pt-4">
+              <!-- Data source -->
+              <div class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between">
+                  <label class="gh-label">Data source</label>
+                  <div class="flex items-center gap-2 text-[12px]">
+                    <button type="button" @click="harvestStore.isWmsModalOpen = true" class="gh-accent hover:underline cursor-pointer">WMS</button>
+                    <button type="button" @click="openCredentialsForCurrent" class="gh-accent hover:underline cursor-pointer">Connectors</button>
+                  </div>
+                </div>
+                <SearchableSelect
+                  :model-value="harvestStore.providerId"
+                  :options="providerOptions"
+                  @change="harvestStore.setProvider"
+                  placeholder="Select data source..."
+                  search-placeholder="Search sources..."
+                  size="sm"
+                />
+                <p v-if="currentSourceStatus" class="text-[12px] gh-text-muted">{{ currentSourceStatus }}</p>
+              </div>
+
+              <!-- Satellite filters -->
+              <div class="flex flex-col gap-1.5">
+                <label class="gh-label">Sensor type</label>
+                <SearchableSelect
+                  :model-value="harvestStore.selectedDomain"
+                  :options="domainOptions"
+                  @change="harvestStore.setDomain"
+                  placeholder="Any sensor type"
+                  search-placeholder="Search sensor types..."
+                  size="sm"
+                />
+              </div>
+              <div class="flex flex-col gap-1.5">
+                <label class="gh-label">Space agency</label>
+                <SearchableSelect
+                  v-model="harvestStore.selectedAgency"
+                  :options="agencyOptions"
+                  placeholder="Any agency"
+                  search-placeholder="ESA, USGS, ISRO, JAXA..."
+                  size="sm"
+                />
+                <input
+                  v-model="harvestStore.catalogQuery"
+                  type="text"
+                  placeholder="Filter satellites by name or band..."
+                  aria-label="Filter satellites"
+                  class="w-full gh-input px-2.5 py-1.5 text-[12.5px]"
+                />
+              </div>
+
+              <!-- Cloud cover -->
+              <div v-if="harvestStore.supportsCloudFilter" class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between">
+                  <label for="find-cloud" class="gh-label">Max cloud cover</label>
+                  <span class="text-[12.5px] font-mono gh-accent">{{ harvestStore.maxCloudCover }}%</span>
+                </div>
+                <input
+                  id="find-cloud"
                   v-model.number="harvestStore.maxCloudCover"
                   type="range"
                   min="0"
@@ -439,120 +279,132 @@
                   step="5"
                   class="w-full cursor-pointer h-1.5 rounded"
                 />
-                <div class="flex justify-between text-[12px] gh-text-muted">
-                  <span>0% Clear</span>
-                  <span>100% Any</span>
+              </div>
+
+              <!-- Bands -->
+              <div v-if="harvestStore.availableBands.length > 0" class="flex flex-col gap-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="gh-label">
+                    Bands
+                    <span class="font-mono normal-case tracking-normal gh-text-muted">
+                      {{ harvestStore.selectedBands.length }}/{{ harvestStore.availableBands.length }}
+                    </span>
+                  </span>
+                  <div class="flex items-center gap-2 text-[12px]">
+                    <button
+                      v-if="harvestStore.availableBands.some(band => band.id === 'visual')"
+                      type="button"
+                      @click="harvestStore.selectVisualOnly()"
+                      class="gh-text-secondary hover:gh-text-primary cursor-pointer"
+                    >RGB only</button>
+                    <button type="button" @click="harvestStore.selectAllBands()" class="gh-accent hover:underline cursor-pointer">All</button>
+                    <button type="button" @click="harvestStore.selectDefaultBands()" class="gh-text-secondary hover:gh-text-primary cursor-pointer">Reset</button>
+                  </div>
+                </div>
+                <div class="grid grid-cols-2 gap-1 max-h-32 overflow-y-auto">
+                  <label
+                    v-for="band in harvestStore.availableBands"
+                    :key="band.id"
+                    class="flex min-w-0 items-center gap-1.5 px-1.5 py-1 rounded-[6px] gh-surface-secondary cursor-pointer text-[12px]"
+                    :title="band.desc"
+                  >
+                    <input
+                      type="checkbox"
+                      :checked="harvestStore.selectedBands.includes(band.id)"
+                      @change="harvestStore.toggleBand(band.id)"
+                      class="rounded cursor-pointer w-3 h-3 shrink-0"
+                    />
+                    <span class="truncate gh-text-primary">{{ band.label }}</span>
+                  </label>
                 </div>
               </div>
-              <div v-else class="text-[12.5px] gh-text-muted">
-                <span v-if="harvestStore.currentSatellite?.sensor_type === 'SAR'">
-                  Active radar imaging (all-weather).
-                </span>
-                <span v-else>Cloud filter not applicable.</span>
+
+              <!-- Output -->
+              <div class="flex flex-col gap-1.5">
+                <span class="gh-label">Save downloads to</span>
+                <div class="flex items-center gap-1.5">
+                  <input
+                    :value="harvestStore.customDestinationDir || harvestStore.destinationInfo?.active_directory || 'data/downloads'"
+                    @click="openDirectoryPicker"
+                    readonly
+                    type="text"
+                    aria-label="Download folder"
+                    class="min-w-0 flex-1 gh-input px-2 py-1.5 text-[12px] font-mono cursor-pointer truncate"
+                    :title="directoryPreviewPath"
+                  />
+                  <button type="button" @click="openDirectoryPicker" class="px-2.5 py-1.5 rounded-[6px] gh-btn-secondary text-[12px] cursor-pointer shrink-0">Browse</button>
+                </div>
+                <p class="text-[12px] gh-text-muted">Files are saved in WGS 84 (EPSG:4326).</p>
+              </div>
+
+              <label class="flex items-center justify-between gap-2">
+                <span class="gh-label">Max scenes</span>
+                <input
+                  v-model.number="harvestStore.sceneLimit"
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="No limit"
+                  class="w-28 gh-input px-2 py-1.5 text-[12.5px]"
+                />
+              </label>
+
+              <!-- Area tools -->
+              <div v-if="harvestStore.hasAoi || harvestStore.savedAois.length > 0" class="flex flex-col gap-1.5">
+                <span class="gh-label">Area tools</span>
+                <button
+                  v-if="harvestStore.hasAoi"
+                  type="button"
+                  @click="harvestStore.downloadAoiGeoJson()"
+                  class="self-start flex items-center gap-1.5 text-[12.5px] gh-accent hover:underline cursor-pointer"
+                >
+                  <Download class="w-3.5 h-3.5" />
+                  <span>Export area as GeoJSON</span>
+                </button>
+                <ul v-if="harvestStore.savedAois.length > 0" class="max-h-28 overflow-y-auto divide-y gh-divide border-t border-b gh-divider">
+                  <li
+                    v-for="item in harvestStore.savedAois"
+                    :key="item.id"
+                    class="py-1.5 flex items-center justify-between gap-2 text-[12.5px]"
+                  >
+                    <button
+                      type="button"
+                      class="truncate flex-1 text-left gh-text-primary hover:gh-accent cursor-pointer"
+                      @click="onSelectSavedItem(item)"
+                    >
+                      {{ item.name }}
+                    </button>
+                    <a :href="item.download_url" :download="item.file_name || 'aoi.geojson'" class="p-1 gh-text-secondary hover:gh-accent" :aria-label="`Download ${item.name}`">
+                      <Download class="w-3.5 h-3.5" />
+                    </a>
+                    <button type="button" @click="onDeleteSavedAoi(item.id)" class="p-1 gh-text-muted hover:gh-error cursor-pointer" :aria-label="`Delete ${item.name}`">
+                      <Trash2 class="w-3.5 h-3.5" />
+                    </button>
+                  </li>
+                </ul>
               </div>
             </div>
+          </details>
 
-            <!-- Compact band and download destination settings -->
-            <section class="pt-3 border-t gh-divider space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="gh-label">Bands</span>
-                <span class="font-mono text-[11.5px] gh-text-muted">
-                  {{ harvestStore.selectedBands.length }}/{{ harvestStore.availableBands.length }}
-                </span>
-                <div class="flex items-center gap-2 text-[11.5px]">
-                  <button
-                    v-if="harvestStore.availableBands.some(band => band.id === 'visual')"
-                    type="button"
-                    @click="harvestStore.selectVisualOnly()"
-                    class="gh-text-secondary hover:gh-text-primary cursor-pointer"
-                    title="Download only the true-colour composite for each selected scene"
-                  >RGB only</button>
-                  <button
-                    type="button"
-                    @click="harvestStore.selectAllBands()"
-                    class="gh-accent hover:underline cursor-pointer"
-                  >All</button>
-                  <button
-                    type="button"
-                    @click="harvestStore.selectDefaultBands()"
-                    class="gh-text-secondary hover:gh-text-primary cursor-pointer"
-                  >Defaults</button>
-                </div>
-              </div>
-              <div class="grid grid-cols-2 gap-1 max-h-32 overflow-y-auto pr-0.5">
-                <label
-                  v-for="band in harvestStore.availableBands"
-                  :key="band.id"
-                  class="flex min-w-0 items-center gap-1.5 px-1.5 py-1 rounded-[6px] gh-surface-secondary border gh-border cursor-pointer text-[11.5px]"
-                  :title="band.desc"
-                >
-                  <input
-                    type="checkbox"
-                    :checked="harvestStore.selectedBands.includes(band.id)"
-                    @change="harvestStore.toggleBand(band.id)"
-                    class="rounded cursor-pointer w-3 h-3 shrink-0"
-                  />
-                  <span class="truncate gh-text-primary">{{ band.label }}</span>
-                </label>
-              </div>
-              <div class="flex items-center gap-1.5 pt-2 border-t gh-divider">
-                <span class="gh-label shrink-0">Save to</span>
-                <input
-                  :value="harvestStore.customDestinationDir || harvestStore.destinationInfo?.active_directory || 'data/downloads'"
-                  @click="openDirectoryPicker"
-                  readonly
-                  type="text"
-                  class="min-w-0 flex-1 gh-input px-2 py-1.5 text-[11.5px] font-mono cursor-pointer truncate"
-                  :title="directoryPreviewPath"
-                />
-                <button
-                  type="button"
-                  @click="openDirectoryPicker"
-                  class="px-2 py-1.5 rounded-[6px] gh-btn-secondary text-[11.5px] cursor-pointer shrink-0"
-                >Browse</button>
-              </div>
-              <div class="flex items-center justify-between gap-1.5">
-                <span class="gh-label shrink-0">Output CRS</span>
-                <div
-                  class="min-w-0 flex-1 gh-input px-2 py-1.5 text-[11.5px] font-mono gh-text-secondary flex items-center justify-between"
-                  title="All downloaded and saved outputs are strictly reprojected and saved in EPSG:4326 (WGS 84)"
-                >
-                  <span>EPSG:4326 (WGS 84)</span>
-                  <span class="text-[10px] font-sans font-semibold gh-accent uppercase tracking-wide">Strict</span>
-                </div>
-              </div>
-            </section>
-          </section>
-
-          <!-- SECTION 3: SEARCH -->
-          <section class="pt-4 border-t gh-divider space-y-2.5">
-            <label class="flex items-center justify-between gap-2">
-              <span class="gh-label">Maximum scenes</span>
-              <input
-                v-model.number="harvestStore.sceneLimit"
-                type="number"
-                min="1"
-                step="1"
-                placeholder="All matches"
-                class="w-28 gh-input px-2 py-1.5 text-[12.5px]"
-              />
-            </label>
+          <!-- STEP 3: FIND -->
+          <section class="flex flex-col gap-2">
             <button
               type="button"
               @click="onSearchCatalog"
               :disabled="harvestStore.isSearching || !harvestStore.hasAoi"
-              class="w-full py-2.5 px-4 gh-btn-primary text-[13.5px] flex items-center justify-center space-x-2 cursor-pointer"
+              class="w-full py-2.5 px-4 gh-btn-primary text-[14px] flex items-center justify-center gap-2 cursor-pointer"
             >
               <Search class="w-4 h-4" />
-              <span>{{ harvestStore.isSearching ? 'Searching Catalogue...' : 'Search Catalogue' }}</span>
+              <span>{{ harvestStore.isSearching ? 'Searching...' : 'Find scenes' }}</span>
             </button>
 
             <p v-if="!harvestStore.hasAoi" class="text-[12px] gh-text-muted text-center">
-              Select or draw an Area of Interest above to search scenes.
+              Choose an area first.
             </p>
 
             <div
               v-if="harvestStore.errorMessage"
+              role="alert"
               class="p-2.5 rounded-[8px] border gh-error-border gh-error-soft-bg gh-error text-[12.5px]"
             >
               {{ harvestStore.errorMessage }}

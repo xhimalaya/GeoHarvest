@@ -2072,7 +2072,7 @@ onUnmounted(() => {
   content: '';
   position: absolute;
   inset: auto 0 0;
-  border-block-end: 2.5px solid var(--accent-turquoise, #2dd4bf);
+  border-block-end: 2.5px solid var(--accent-turquoise, #8CCBE6);
 }
 .atlas-tab-badge {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
@@ -2080,8 +2080,8 @@ onUnmounted(() => {
   font-weight: 600;
   padding: 1px 4px;
   border-radius: 4px;
-  background: rgba(45, 212, 191, 0.14);
-  color: var(--accent-turquoise, #14b8a6);
+  background: rgba(140, 203, 230, 0.14);
+  color: var(--accent-turquoise, #1E6A8D);
   flex-shrink: 0;
 }
 
@@ -2099,7 +2099,7 @@ onUnmounted(() => {
 }
 .atlas-splitter:hover,
 .atlas-splitter:focus-visible {
-  background: rgba(45, 212, 191, 0.18);
+  background: rgba(140, 203, 230, 0.18);
   outline: none;
 }
 .atlas-splitter-grip {
@@ -2111,7 +2111,7 @@ onUnmounted(() => {
 }
 .atlas-splitter:hover .atlas-splitter-grip,
 .atlas-splitter:focus-visible .atlas-splitter-grip {
-  background: var(--accent-turquoise, #2dd4bf);
+  background: var(--accent-turquoise, #8CCBE6);
   height: 52px;
 }
 .gh-markdown-body :deep(.gh-md-p) {

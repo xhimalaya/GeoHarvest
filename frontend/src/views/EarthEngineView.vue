@@ -2206,7 +2206,7 @@ function insertAoiHelperCode(targetCellId?: string) {
       'print(f"AOI Type: {roi.getInfo()[\'type\']} | BBox: {aoi_bounds}")',
       '',
       'Map.centerObject(roi, 11)',
-      'Map.addLayer(roi, {"color": "#2DD4BF"}, "Study AOI Boundary")',
+      'Map.addLayer(roi, {"color": "#8CCBE6"}, "Study AOI Boundary")',
     ].join('\n')
     insertCodeIntoSelectedCell(snippet, targetCellId, 'ee.geometric() AOI code')
   } else {
@@ -2221,7 +2221,7 @@ function insertAoiHelperCode(targetCellId?: string) {
       '    aoi_gdf = get_aoi_gdf()',
       '    print(f"Loaded AOI: {aoi_geom[\'type\']} | BBox: {aoi_bounds}")',
       '    Map.centerObject(aoi_json, 11)',
-      '    Map.addLayer(aoi_json, {"color": "#2DD4BF"}, "Study AOI Boundary")',
+      '    Map.addLayer(aoi_json, {"color": "#8CCBE6"}, "Study AOI Boundary")',
       'else:',
       '    print("Draw a Polygon/Box on the Map or upload an AOI file first.")',
     ].join('\n')
@@ -2251,7 +2251,7 @@ function insertAoiLiteralCode(targetCellId?: string) {
       `# Explicit AOI coordinates (${activeAoiName.value || 'Study Area'})`,
       `roi = ${ctorExpr}`,
       'Map.centerObject(roi, 11)',
-      'Map.addLayer(roi, {"color": "#2DD4BF"}, "Explicit AOI Geometry")',
+      'Map.addLayer(roi, {"color": "#8CCBE6"}, "Explicit AOI Geometry")',
     ].join('\n')
     insertCodeIntoSelectedCell(snippet, targetCellId, 'ee.Geometry coordinates')
   } else {
@@ -2262,7 +2262,7 @@ function insertAoiLiteralCode(targetCellId?: string) {
       `aoi_geom = ${geomJson}`,
       'aoi_poly = shapely.geometry.shape(aoi_geom)',
       'Map.centerObject(aoi_geom, 11)',
-      'Map.addLayer(aoi_geom, {"color": "#2DD4BF"}, "Explicit AOI Geometry")',
+      'Map.addLayer(aoi_geom, {"color": "#8CCBE6"}, "Explicit AOI Geometry")',
     ].join('\n')
     insertCodeIntoSelectedCell(snippet, targetCellId, 'GeoJSON coordinates')
   }
@@ -2334,7 +2334,7 @@ function renderResultLayers(layers: any[]) {
       dynamicOlLayers.push(tileL)
     } else if (layerSpec.layer_type === 'geojson' && layerSpec.geojson) {
       try {
-        const strokeColor = layerSpec.vis_params?.color || '#2DD4BF'
+        const strokeColor = layerSpec.vis_params?.color || '#8CCBE6'
         const features = geoFormat.readFeatures(layerSpec.geojson, {
           dataProjection: 'EPSG:4326',
           featureProjection: 'EPSG:3857',
@@ -2343,7 +2343,7 @@ function renderResultLayers(layers: any[]) {
           source: new VectorSource({ features }),
           style: new Style({
             stroke: new Stroke({ color: strokeColor, width: 2.5 }),
-            fill: new Fill({ color: 'rgba(45, 212, 191, 0.14)' }),
+            fill: new Fill({ color: 'rgba(140, 203, 230, 0.14)' }),
           }),
           opacity: layerSpec.opacity ?? 1.0,
           zIndex: 8,

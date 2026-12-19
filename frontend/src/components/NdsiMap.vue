@@ -539,7 +539,7 @@
                 v-for="pal in activePalettes"
                 :key="pal.name"
                 type="button"
-                class="px-2 py-1 rounded-[5px] gh-surface-primary border gh-border hover:border-[#2DD4BF]/60 flex items-center gap-1.5 text-[11px] cursor-pointer"
+                class="px-2 py-1 rounded-[5px] gh-surface-primary border gh-border hover:border-[#8CCBE6]/60 flex items-center gap-1.5 text-[11px] cursor-pointer"
                 @click="form.colors = [...pal.colors]"
               >
                 <span
@@ -1217,8 +1217,8 @@ onMounted(() => {
       new VectorLayer({
         source: vectors,
         style: new Style({
-          stroke: new Stroke({ color: '#2DD4BF', width: 2.5 }),
-          fill: new Fill({ color: 'rgba(45, 212, 191, 0.08)' }),
+          stroke: new Stroke({ color: '#8CCBE6', width: 2.5 }),
+          fill: new Fill({ color: 'rgba(140, 203, 230, 0.08)' }),
         }),
       }),
       new VectorLayer({
@@ -1226,7 +1226,7 @@ onMounted(() => {
         style: new Style({
           image: new CircleStyle({
             radius: 6,
-            fill: new Fill({ color: '#2DD4BF' }),
+            fill: new Fill({ color: '#8CCBE6' }),
             stroke: new Stroke({ color: '#0F172A', width: 2 }),
           }),
         }),
@@ -1293,7 +1293,7 @@ fieldset:disabled .tool {
   cursor: not-allowed;
 }
 .tool[aria-pressed='true'] {
-  outline: 2px solid var(--accent-turquoise, #2dd4bf);
+  outline: 2px solid var(--accent-turquoise, #8CCBE6);
 }
 .map-frame {
   flex: 1;
@@ -1321,8 +1321,8 @@ fieldset:disabled .tool {
   color: var(--text-secondary);
 }
 .bm-btn-active {
-  background: rgba(45, 212, 191, 0.2);
-  color: var(--accent-turquoise, #14b8a6);
+  background: rgba(140, 203, 230, 0.2);
+  color: var(--accent-turquoise, #1E6A8D);
   font-weight: 600;
 }
 .fit,

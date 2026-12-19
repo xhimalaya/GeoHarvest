@@ -23,7 +23,7 @@
             <span>Downloads Queue</span>
             <span
               v-if="activeDownloadCount > 0"
-              class="px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-semibold bg-[#2DD4BF]/20 gh-accent"
+              class="px-1.5 py-0.2 rounded-full text-[10.5px] font-mono font-semibold bg-[#8CCBE6]/20 gh-accent"
             >
               {{ activeDownloadCount }}
             </span>

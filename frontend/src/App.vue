@@ -1,35 +1,20 @@
 <template>
   <div class="relative flex flex-col h-screen w-screen gh-app-bg gh-text-primary overflow-hidden select-none">
-    <!-- Global Application Header (52px) — Transparent Frosted Blur + Center-of-Map Ambient Color -->
+    <!-- Global Application Header (48px) — solid ink instrument chrome -->
     <header
-      class="absolute top-0 left-0 right-0 h-[52px] gh-ambient-header px-4 flex items-center justify-between z-30 shrink-0 text-white"
+      class="absolute top-0 left-0 right-0 h-12 gh-ambient-header pl-3 pr-2 flex items-center justify-between gap-4 z-30 shrink-0 gh-chrome-text"
     >
-      <!-- Left: Topographic Contour Brand Icon, GeoHarvest Title, Divider & Navigation Tabs -->
-      <div class="flex items-center h-full min-w-0">
-        <!-- Brand Logo + Wordmark -->
-        <router-link to="/" class="flex items-center space-x-2.5 shrink-0 group">
-          <div
-            class="w-[30px] h-[30px] rounded-[7px] flex items-center justify-center border border-[#2DD4BF]/75 bg-[#0B2527]/85 text-[#2DD4BF] shadow-[0_0_12px_rgba(45,212,191,0.18)] group-hover:border-[#2DD4BF] transition-colors"
-            title="GeoHarvest Platform"
-          >
-            <!-- Topographic Contour Icon matching Design 1 mockup -->
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <path stroke-linecap="round" d="M3 7c3.5-2 6.5 2 10 0s4.5-2 8-1" />
-              <path stroke-linecap="round" d="M3 11.5c4-2.2 7 2.2 11 0s4-2 7-0.5" />
-              <path stroke-linecap="round" d="M3 16c3.8-1.8 6.8 1.8 10.5 0S18 14.5 21 16" />
-              <ellipse cx="12" cy="12" rx="4.5" ry="2.2" stroke-width="1.3" opacity="0.85" />
-            </svg>
-          </div>
-          <span class="font-medium text-[18px] tracking-tight text-[#ECF4F3]">
-            GeoHarvest
-          </span>
+      <div class="flex items-center h-full min-w-0 gap-5">
+        <router-link to="/" class="flex items-center gap-2 shrink-0 group" aria-label="GeoHarvest home">
+          <svg class="w-5 h-5 gh-chrome-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3.5 21 19.5H3z" />
+            <circle cx="12" cy="14" r="1.6" fill="currentColor" stroke="none" />
+          </svg>
+          <span class="font-semibold text-[15px] tracking-tight">GeoHarvest</span>
+          <span class="hidden lg:inline font-mono text-[11px] gh-chrome-muted">Third Pole</span>
         </router-link>
 
-        <!-- Vertical Divider matching mockup -->
-        <div class="h-5 w-px bg-white/18 mx-5 shrink-0"></div>
-
-        <!-- Main Navigation Tabs with Teal Active Marker -->
-        <nav class="flex items-center space-x-2 sm:space-x-5 h-full overflow-x-auto" aria-label="Main navigation">
+        <nav class="flex items-center gap-1 h-full overflow-x-auto no-scrollbar" aria-label="Main navigation">
           <router-link
             to="/"
             :class="['gh-ambient-nav-item', $route.name === 'harvest' ? 'gh-ambient-nav-item-active' : '']"
@@ -61,7 +46,7 @@
             <span>Downloads</span>
             <span
               v-if="activeJobsCount > 0"
-              class="px-1.5 py-0.2 rounded-full text-[11px] font-mono font-semibold bg-[#2DD4BF]/20 text-[#2DD4BF] border border-[#2DD4BF]/40"
+              class="px-1.5 py-0.2 rounded-full text-[11px] font-mono font-semibold bg-[#8CCBE6]/20 text-[#8CCBE6] border border-[#8CCBE6]/40"
             >
               {{ activeJobsCount }}
             </span>
@@ -95,53 +80,53 @@
         </nav>
       </div>
 
-      <!-- Right: Subtle Glass Action Pills (WMS, Connectors, Theme, Storage) -->
-      <div class="hidden md:flex items-center space-x-2 shrink-0">
-        <!-- WMS -->
-        <button
-          @click="harvestStore.isWmsModalOpen = true"
-          class="px-2.5 py-1 rounded-[7px] text-[12.5px] font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-white/85 hover:text-white flex items-center space-x-1.5 cursor-pointer transition-colors"
-          title="Connect OGC WMS Map Server"
+      <div class="hidden md:flex items-center gap-1 shrink-0">
+        <div
+          v-if="sysTelemetry?.disk_free_bytes"
+          class="hidden xl:flex items-center gap-1.5 px-2.5 mr-1 font-mono text-[11px] gh-chrome-muted"
+          title="Available local storage"
         >
-          <Layers class="w-3.5 h-3.5 text-[#2DD4BF]" />
+          <HardDrive class="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ formatBytes(sysTelemetry.disk_free_bytes) }} free</span>
+        </div>
+
+        <button
+          type="button"
+          @click="harvestStore.isWmsModalOpen = true"
+          class="gh-chrome-btn"
+          title="Connect OGC WMS map server"
+        >
+          <Layers class="w-4 h-4" aria-hidden="true" />
           <span>WMS</span>
           <span
             v-if="harvestStore.activeWmsLayers.length > 0"
-            class="px-1.5 rounded-[4px] text-[11px] font-mono font-semibold bg-[#2DD4BF]/20 text-[#2DD4BF]"
+            class="min-w-[18px] h-[18px] px-1 rounded-full font-mono text-[11px] font-semibold flex items-center justify-center gh-chrome-badge"
           >
             {{ harvestStore.activeWmsLayers.length }}
           </span>
         </button>
 
-        <!-- Connectors -->
         <button
+          type="button"
           @click="isCredentialsModalOpen = true"
-          class="px-2.5 py-1 rounded-[7px] text-[12.5px] font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-white/85 hover:text-white flex items-center space-x-1.5 cursor-pointer transition-colors"
-          title="Configure AI Models & Earth Observation Connectors"
+          class="gh-chrome-btn"
+          title="Configure AI models and Earth observation connectors"
         >
-          <Plug class="w-3.5 h-3.5 text-[#2DD4BF]" />
+          <Plug class="w-4 h-4" aria-hidden="true" />
           <span>Connectors</span>
         </button>
 
-        <!-- Day / Night Workspace Theme Switch -->
-        <button
-          @click="harvestStore.setTheme(harvestStore.uiTheme === 'night' ? 'day' : 'night')"
-          class="p-1.5 rounded-[7px] bg-white/[0.06] hover:bg-white/[0.12] border border-white/12 text-white/80 hover:text-white cursor-pointer transition-colors"
-          :title="harvestStore.uiTheme === 'night' ? 'Switch panels to Day theme' : 'Switch panels to Night theme'"
-        >
-          <Moon v-if="harvestStore.uiTheme === 'night'" class="w-3.5 h-3.5 text-[#2DD4BF]" />
-          <Sun v-else class="w-3.5 h-3.5 text-amber-300" />
-        </button>
+        <div class="w-px h-5 mx-1 gh-chrome-rule" aria-hidden="true"></div>
 
-        <!-- Storage Status -->
-        <div
-          v-if="sysTelemetry?.disk_free_bytes"
-          class="hidden xl:flex items-center space-x-1.5 px-2.5 py-1 rounded-[7px] border border-white/10 bg-black/25 text-white/70 text-[12px] font-mono"
-          title="Available Local Storage Space"
+        <button
+          type="button"
+          @click="harvestStore.setTheme(harvestStore.uiTheme === 'night' ? 'day' : 'night')"
+          class="gh-chrome-btn gh-chrome-btn-icon"
+          :aria-label="harvestStore.uiTheme === 'night' ? 'Switch panels to day theme' : 'Switch panels to night theme'"
         >
-          <HardDrive class="w-3.5 h-3.5 shrink-0 text-[#2DD4BF]" />
-          <span>{{ formatBytes(sysTelemetry.disk_free_bytes) }} free</span>
-        </div>
+          <Moon v-if="harvestStore.uiTheme === 'night'" class="w-4 h-4" aria-hidden="true" />
+          <Sun v-else class="w-4 h-4" aria-hidden="true" />
+        </button>
       </div>
     </header>
 
@@ -149,7 +134,7 @@
     <div
       :class="[
         'flex-1 flex overflow-hidden relative gh-workspace-bg',
-        $route.name === 'harvest' ? 'h-full w-full' : 'pt-[52px] pb-[30px]'
+        $route.name === 'harvest' ? 'h-full w-full' : 'pt-12 pb-7'
       ]"
     >
       <!-- Slim 60px Vertical Tool Rail (Expandable to Labelled Panel; Page-Specific Tools Only) -->
@@ -412,50 +397,38 @@
 
     <!-- Global Bottom Ambient Footer Bar — Transparent Frosted Blur + Center-of-Map Ambient Color -->
     <footer
-      class="absolute bottom-0 left-0 right-0 h-[30px] gh-ambient-footer px-4 flex items-center justify-between z-30 shrink-0 text-[13px] text-white/90"
+      class="absolute bottom-0 left-0 right-0 h-7 gh-ambient-footer pl-3 pr-2 flex items-center justify-between gap-4 z-30 shrink-0 font-mono text-[11px] gh-chrome-muted"
     >
-      <!-- Left: Basemap / Imagery Caption & Ambient Subject Indicator -->
-      <div class="flex items-center space-x-3 min-w-0">
-        <span class="font-medium text-white/90 tracking-tight truncate">
-          {{ harvestStore.activeBasemapLabel }}
-        </span>
-        <span class="hidden sm:inline-flex items-center space-x-1.5 text-[11.5px] text-white/60">
-          <span
-            class="w-2 h-2 rounded-full border border-white/30 transition-colors duration-500"
-            :style="{ backgroundColor: harvestStore.ambientColor.hex }"
-          ></span>
-          <span>{{ harvestStore.ambientColor.label }}</span>
-        </span>
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="gh-chrome-text truncate">{{ harvestStore.activeBasemapLabel }}</span>
         <span
           v-if="harvestStore.hasAoi && harvestStore.aoiAnalysis"
-          class="hidden md:inline-flex items-center space-x-1.5 text-[11.5px] font-mono text-[#2DD4BF]"
+          class="hidden md:inline-flex items-center gap-1.5 gh-chrome-marker"
         >
-          <span>&middot;</span>
-          <span>{{ harvestStore.aoiName }} ({{ Math.round(harvestStore.aoiAnalysis.area_km2).toLocaleString() }} km&sup2;)</span>
+          <svg class="w-2.5 h-2.5" viewBox="0 0 10 10" aria-hidden="true"><path d="M5 1 9.5 9h-9z" fill="currentColor" /></svg>
+          <span>{{ harvestStore.aoiName }} &middot; {{ Math.round(harvestStore.aoiAnalysis.area_km2).toLocaleString() }} km&sup2;</span>
         </span>
       </div>
 
-      <!-- Right: Live Coordinates & Google Earth 3D Horizon Mode Label -->
-      <div class="flex items-center space-x-3 shrink-0">
+      <div class="flex items-center gap-3 shrink-0">
         <div
           v-if="harvestStore.mapCursorCoords.lat !== null && harvestStore.mapCursorCoords.lon !== null"
-          class="hidden sm:flex items-center space-x-2 text-[11.5px] font-mono text-white/70"
+          class="hidden sm:flex items-center gap-3 tabular-nums"
         >
           <span>{{ formatLatLon(harvestStore.mapCursorCoords.lat, harvestStore.mapCursorCoords.lon) }}</span>
-          <span class="text-white/30">&middot;</span>
-          <span>Z{{ harvestStore.mapCursorCoords.zoom.toFixed(1) }}</span>
+          <span>z {{ harvestStore.mapCursorCoords.zoom.toFixed(1) }}</span>
         </div>
+        <span v-else class="hidden sm:inline">WGS 84 &middot; EPSG:4326</span>
 
         <button
           type="button"
           @click="harvestStore.is3dHorizonEnabled = !harvestStore.is3dHorizonEnabled"
+          :aria-pressed="harvestStore.is3dHorizonEnabled"
           :class="[
-            'px-1.5 py-0.5 rounded text-[13px] font-medium transition-colors cursor-pointer',
-            harvestStore.is3dHorizonEnabled
-              ? 'text-white hover:text-[#2DD4BF]'
-              : 'text-white/50 hover:text-white/80'
+            'px-1.5 h-5 rounded-[4px] border transition-colors cursor-pointer',
+            harvestStore.is3dHorizonEnabled ? 'gh-chrome-toggle-on' : 'gh-chrome-toggle-off'
           ]"
-          title="Toggle 3D Planetary Horizon Atmosphere"
+          title="Toggle 3D planetary horizon"
         >
           3D
         </button>
@@ -616,27 +589,83 @@ function formatBytes(bytes?: number) {
 </script>
 
 <style scoped>
+.gh-chrome-text { color: var(--chrome-text); }
+.gh-chrome-muted { color: var(--chrome-muted); }
+.gh-chrome-accent { color: var(--chrome-accent); }
+.gh-chrome-marker { color: var(--marker); }
+.gh-chrome-rule { background-color: var(--chrome-line); }
+.gh-chrome-badge {
+  background-color: var(--chrome-accent);
+  color: var(--chrome-bg);
+}
+
 .gh-ambient-nav-item {
+  position: relative;
   height: 100%;
-  padding: 0 4px;
+  padding: 0 10px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 15px;
+  font-size: 13.5px;
   font-weight: 500;
-  color: rgba(218, 232, 230, 0.78);
-  border-bottom: 2.5px solid transparent;
+  color: var(--chrome-muted);
   white-space: nowrap;
-  transition: color 180ms ease, border-color 180ms ease;
+  transition: color 140ms ease;
 }
 
 .gh-ambient-nav-item:hover {
-  color: #ffffff;
+  color: var(--chrome-text);
 }
 
+/* Signature: survey trig-point marker under the active section */
 .gh-ambient-nav-item-active {
-  color: #2dd4bf;
+  color: var(--chrome-text);
+}
+.gh-ambient-nav-item-active::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 10px;
+  height: 6px;
+  transform: translateX(-50%);
+  background-color: var(--marker);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.gh-chrome-btn {
+  height: 30px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 6px;
+  font-size: 13px;
   font-weight: 500;
-  border-bottom-color: #2dd4bf;
+  color: var(--chrome-muted);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.gh-chrome-btn:hover {
+  background-color: rgba(255, 255, 255, 0.07);
+  color: var(--chrome-text);
+}
+.gh-chrome-btn-icon {
+  width: 30px;
+  padding: 0;
+  justify-content: center;
+}
+
+.gh-chrome-toggle-on {
+  color: var(--chrome-bg);
+  background-color: var(--chrome-accent);
+  border-color: var(--chrome-accent);
+}
+.gh-chrome-toggle-off {
+  color: var(--chrome-muted);
+  border-color: var(--chrome-line);
+}
+.gh-chrome-toggle-off:hover {
+  color: var(--chrome-text);
 }
 </style>

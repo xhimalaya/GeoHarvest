@@ -9,7 +9,7 @@
       :style="{ left: `${hoverPos.x + 16}px`, top: `${hoverPos.y + 16}px` }"
       class="absolute z-30 pointer-events-none gh-earth-drawer rounded-[8px] p-2 text-[12px] text-white max-w-xs space-y-0.5"
     >
-      <div class="font-mono font-semibold text-[#2DD4BF] truncate">{{ hoveredScene.id }}</div>
+      <div class="font-mono font-semibold text-[#8CCBE6] truncate">{{ hoveredScene.id }}</div>
       <div class="flex items-center space-x-2 text-white/75 font-mono">
         <span v-if="hoveredScene.cloud !== undefined && hoveredScene.cloud !== null">{{ hoveredScene.cloud }}% cloud</span>
         <span v-else-if="harvestStore.discoveryMode === 'toposheet'">Topo Sheet</span>
@@ -54,7 +54,7 @@
     <div
       :class="[
         'absolute left-0 right-0 z-20 flex overflow-hidden pointer-events-none',
-        props.fullBleedOverlay ? 'top-[52px] bottom-[30px]' : 'inset-0'
+        props.fullBleedOverlay ? 'top-12 bottom-7' : 'inset-0'
       ]"
     >
       <!-- COLUMN 1: Small Left Icon Sidebar (all map & harvest tool icons in one compact rail) -->
@@ -83,7 +83,7 @@
           </svg>
           <span
             v-if="totalActiveOverlayCount > 0"
-            class="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#2DD4BF] text-[#051B1A] font-mono text-[10px] font-bold flex items-center justify-center shadow"
+            class="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#8CCBE6] text-[#0F1417] font-mono text-[10px] font-bold flex items-center justify-center shadow"
           >
             {{ totalActiveOverlayCount }}
           </span>
@@ -108,7 +108,7 @@
           </svg>
           <span
             v-if="harvestStore.hasAoi"
-            class="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#2DD4BF] ring-2 ring-[#0A1114]"
+            class="absolute top-0 right-0 w-2.5 h-2.5 rounded-full bg-[#8CCBE6] ring-2 ring-[#0A1114]"
           ></span>
         </button>
 
@@ -315,7 +315,7 @@
           </svg>
           <span
             v-if="harvestStore.activeWmsLayers.length > 0"
-            class="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#2DD4BF] text-[#051B1A] font-mono text-[10px] font-bold flex items-center justify-center shadow"
+            class="absolute -top-1 -right-1 min-w-[16px] h-[16px] px-1 rounded-full bg-[#8CCBE6] text-[#0F1417] font-mono text-[10px] font-bold flex items-center justify-center shadow"
           >
             {{ harvestStore.activeWmsLayers.length }}
           </span>
@@ -453,7 +453,7 @@
                     </svg>
                     <span
                       v-if="activeBasemap === bm.id"
-                      class="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#14b8a6] text-white flex items-center justify-center shadow"
+                      class="absolute top-1 right-1 w-4 h-4 rounded-full bg-[#1E6A8D] text-white flex items-center justify-center shadow"
                     >
                       <svg aria-hidden="true" class="w-2.5 h-2.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
@@ -681,7 +681,7 @@
                       >
                         <span
                           class="w-2 h-2 rounded-full gh-legend-swatch border border-black/20"
-                          :style="{ background: wms.legend?.stops?.[0]?.color || '#2DD4BF' }"
+                          :style="{ background: wms.legend?.stops?.[0]?.color || '#8CCBE6' }"
                         ></span>
                         <span>Legend</span>
                       </button>
@@ -817,7 +817,7 @@
                           :key="pal.name"
                           type="button"
                           @click="harvestStore.applyPaletteToWmsLegend(wms.id, pal.colors)"
-                          class="px-1.5 py-1 rounded-[6px] gh-surface-primary border gh-border hover:border-[#2DD4BF]/60 flex items-center gap-1.5 text-left cursor-pointer"
+                          class="px-1.5 py-1 rounded-[6px] gh-surface-primary border gh-border hover:border-[#8CCBE6]/60 flex items-center gap-1.5 text-left cursor-pointer"
                           :title="`Apply ${pal.name} palette`"
                         >
                           <span
@@ -1414,7 +1414,7 @@
               v-if="isPlaceDropdownOpen"
               class="absolute top-full left-0 right-0 mt-1.5 rounded-[11px] gh-earth-drawer p-1.5 text-[12.5px] text-white/90 max-h-64 overflow-y-auto divide-y divide-white/10 z-40"
             >
-              <div class="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#2DD4BF]/90 flex items-center justify-between">
+              <div class="px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#8CCBE6]/90 flex items-center justify-between">
                 <span>Quick Places &amp; Regions</span>
                 <span v-if="isGeocoding" class="font-mono text-[10.5px] text-white/60">Searching...</span>
               </div>
@@ -1448,7 +1448,7 @@
                   class="w-full px-2.5 py-1.5 rounded-[7px] hover:bg-white/10 flex items-center justify-between text-left transition-colors cursor-pointer"
                 >
                   <span class="truncate text-white/90">{{ item.name }}</span>
-                  <span class="text-[11px] font-mono text-[#2DD4BF] shrink-0 ml-2">
+                  <span class="text-[11px] font-mono text-[#8CCBE6] shrink-0 ml-2">
                     {{ item.lat.toFixed(2) }}°, {{ item.lon.toFixed(2) }}°
                   </span>
                 </button>
@@ -1462,7 +1462,7 @@
               v-if="activeDrawType"
               class="gh-earth-drawer rounded-[10px] px-3.5 py-1.5 text-[12px] text-white flex items-center space-x-2 pointer-events-auto max-w-full"
             >
-              <span class="w-2 h-2 rounded-full bg-[#2DD4BF] animate-pulse shrink-0"></span>
+              <span class="w-2 h-2 rounded-full bg-[#8CCBE6] animate-pulse shrink-0"></span>
               <span class="font-medium truncate">
                 {{
                   activeDrawType === 'Measure'
@@ -1474,7 +1474,7 @@
               </span>
               <button
                 @click.stop="cancelDraw"
-                class="text-[11.5px] font-mono text-[#2DD4BF] hover:underline ml-1 shrink-0 cursor-pointer"
+                class="text-[11.5px] font-mono text-[#8CCBE6] hover:underline ml-1 shrink-0 cursor-pointer"
               >
                 Esc
               </button>
@@ -1482,9 +1482,9 @@
 
             <div
               v-if="harvestStore.lastSavedAoiToast"
-              class="max-w-xs gh-earth-drawer border-[#2DD4BF]/50 rounded-[10px] p-2.5 flex items-center space-x-2.5 text-[12px] text-white pointer-events-auto"
+              class="max-w-xs gh-earth-drawer border-[#8CCBE6]/50 rounded-[10px] p-2.5 flex items-center space-x-2.5 text-[12px] text-white pointer-events-auto"
             >
-              <div class="w-6 h-6 rounded-[6px] bg-[#2DD4BF]/20 flex items-center justify-center text-[#2DD4BF] shrink-0">
+              <div class="w-6 h-6 rounded-[6px] bg-[#8CCBE6]/20 flex items-center justify-center text-[#8CCBE6] shrink-0">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7" />
                 </svg>
@@ -1498,7 +1498,7 @@
               <div class="flex items-center space-x-1 shrink-0">
                 <button
                   @click="harvestStore.toggleDiscoveryDrawer(true); harvestStore.lastSavedAoiToast = null"
-                  class="px-2 py-0.5 rounded-[5px] bg-[#2DD4BF] text-[#051B1A] font-semibold text-[11.5px] cursor-pointer"
+                  class="px-2 py-0.5 rounded-[5px] bg-[#8CCBE6] text-[#0F1417] font-semibold text-[11.5px] cursor-pointer"
                   title="Open Discovery to Search Scenes"
                 >
                   Search
@@ -1529,7 +1529,7 @@
             >
               <div class="flex items-center justify-between gap-2 pb-1 border-b border-white/15">
                 <span class="font-semibold text-[12px] tracking-wide text-white flex items-center gap-1.5">
-                  <svg aria-hidden="true" class="w-3.5 h-3.5 text-[#2DD4BF]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <svg aria-hidden="true" class="w-3.5 h-3.5 text-[#8CCBE6]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <circle cx="6" cy="7" r="2" />
                     <path stroke-linecap="round" d="M11 7h9M11 12h9M11 17h9" />
                     <circle cx="6" cy="12" r="2" />
@@ -1541,7 +1541,7 @@
                   <button
                     type="button"
                     @click="openLegendEditor()"
-                    class="px-1.5 py-0.5 rounded-[5px] bg-white/10 hover:bg-white/20 text-[10.5px] text-[#2DD4BF] font-medium cursor-pointer"
+                    class="px-1.5 py-0.5 rounded-[5px] bg-white/10 hover:bg-white/20 text-[10.5px] text-[#8CCBE6] font-medium cursor-pointer"
                     title="Edit layer legends and colors"
                   >
                     Edit
@@ -1673,10 +1673,10 @@
               v-else
               type="button"
               @click="harvestStore.showMapLegend = true"
-              class="h-[34px] px-3 rounded-[9px] gh-earth-nav-surface hover:border-[#2DD4BF]/70 flex items-center space-x-1.5 text-[12.5px] font-medium cursor-pointer"
+              class="h-[34px] px-3 rounded-[9px] gh-earth-nav-surface hover:border-[#8CCBE6]/70 flex items-center space-x-1.5 text-[12.5px] font-medium cursor-pointer"
               title="Show Map Legend"
             >
-              <svg aria-hidden="true" class="w-3.5 h-3.5 text-[#2DD4BF]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <svg aria-hidden="true" class="w-3.5 h-3.5 text-[#8CCBE6]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <circle cx="6" cy="7" r="2" />
                 <path stroke-linecap="round" d="M11 7h9M11 12h9M11 17h9" />
                 <circle cx="6" cy="12" r="2" />
@@ -1698,11 +1698,11 @@
             aria-controls="gh-map-layers-panel"
             :class="[
               'h-[36px] px-3.5 rounded-[9px] gh-earth-nav-surface flex items-center space-x-2 text-[13.5px] font-medium cursor-pointer pointer-events-auto',
-              harvestStore.isLayersDrawerOpen ? 'border-[#2DD4BF] text-[#2DD4BF]' : 'hover:border-white/30 hover:text-white'
+              harvestStore.isLayersDrawerOpen ? 'border-[#8CCBE6] text-[#8CCBE6]' : 'hover:border-white/30 hover:text-white'
             ]"
             title="Map Layers — Add or remove layers on map"
           >
-            <svg aria-hidden="true" class="w-4 h-4 shrink-0 text-[#2DD4BF]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <svg aria-hidden="true" class="w-4 h-4 shrink-0 text-[#8CCBE6]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 3L3 8l9 5 9-5-9-5z" />
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 12.5l9 5 9-5" />
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 17l9 5 9-5" />
@@ -1710,7 +1710,7 @@
             <span>Layers</span>
             <span
               v-if="totalActiveOverlayCount > 0"
-              class="px-1.5 py-0.2 rounded-[4px] text-[11px] font-mono font-semibold bg-[#2DD4BF]/20 text-[#2DD4BF]"
+              class="px-1.5 py-0.2 rounded-[4px] text-[11px] font-mono font-semibold bg-[#8CCBE6]/20 text-[#8CCBE6]"
             >
               {{ totalActiveOverlayCount }}
             </span>
@@ -1721,7 +1721,7 @@
             <button
               type="button"
               @click="resetNorthAndTilt"
-              class="w-11 h-11 rounded-full gh-earth-nav-surface hover:border-[#2DD4BF]/70 flex flex-col items-center justify-center relative cursor-pointer group"
+              class="w-11 h-11 rounded-full gh-earth-nav-surface hover:border-[#8CCBE6]/70 flex flex-col items-center justify-center relative cursor-pointer group"
               title="Reset North Orientation"
             >
               <span class="text-[9.5px] font-bold tracking-wider text-white/90 leading-none mb-0.5">
@@ -1733,7 +1733,7 @@
                 viewBox="0 0 24 24"
                 fill="none"
               >
-                <polygon points="12,2 16,13 12,11 8,13" fill="#2DD4BF" />
+                <polygon points="12,2 16,13 12,11 8,13" fill="#8CCBE6" />
                 <polygon points="12,22 15,13 12,14.5 9,13" fill="rgba(255,255,255,0.22)" />
               </svg>
             </button>
@@ -1742,7 +1742,7 @@
               <button
                 type="button"
                 @click="zoomIn"
-                class="h-9 w-full flex items-center justify-center text-white/90 hover:text-[#2DD4BF] hover:bg-white/10 transition-colors cursor-pointer"
+                class="h-9 w-full flex items-center justify-center text-white/90 hover:text-[#8CCBE6] hover:bg-white/10 transition-colors cursor-pointer"
                 title="Zoom In"
               >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -1752,7 +1752,7 @@
               <button
                 type="button"
                 @click="zoomOut"
-                class="h-9 w-full flex items-center justify-center text-white/90 hover:text-[#2DD4BF] hover:bg-white/10 transition-colors cursor-pointer"
+                class="h-9 w-full flex items-center justify-center text-white/90 hover:text-[#8CCBE6] hover:bg-white/10 transition-colors cursor-pointer"
                 title="Zoom Out"
               >
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -1777,11 +1777,11 @@
         >
           <div class="flex items-center justify-between pb-1 border-b border-white/12">
             <div class="flex items-center space-x-2 min-w-0">
-              <span class="w-2 h-2 rounded-full bg-[#2DD4BF] shrink-0"></span>
+              <span class="w-2 h-2 rounded-full bg-[#8CCBE6] shrink-0"></span>
               <h4 class="font-semibold text-white text-[12.5px] truncate">Geodesic Distance</h4>
             </div>
             <div class="flex items-center space-x-1 shrink-0">
-              <span class="px-1.5 py-0.5 rounded-[5px] text-[10.5px] font-mono bg-[#2DD4BF]/20 text-[#2DD4BF] font-medium">
+              <span class="px-1.5 py-0.5 rounded-[5px] text-[10.5px] font-mono bg-[#8CCBE6]/20 text-[#8CCBE6] font-medium">
                 {{ activeDrawType === 'Measure' ? 'Drawing' : 'Measured' }}
               </span>
               <button
@@ -1807,7 +1807,7 @@
           </div>
 
           <div v-if="isMeasureHudCollapsed" class="flex items-center justify-between">
-            <span class="text-[14px] font-semibold font-mono text-[#2DD4BF]">
+            <span class="text-[14px] font-semibold font-mono text-[#8CCBE6]">
               {{ activeMeasurement ? activeMeasurement.formatted.km : formatDistance(liveMeasureLength).km }}
             </span>
             <span class="text-[11.5px] font-mono text-white/70">
@@ -1818,7 +1818,7 @@
           <template v-else>
             <div class="bg-black/30 border border-white/10 rounded-[7px] px-2 py-1.5 flex items-baseline justify-between gap-2">
               <div class="flex items-baseline space-x-1.5 min-w-0">
-                <span class="text-[16px] font-semibold font-mono text-[#2DD4BF]">
+                <span class="text-[16px] font-semibold font-mono text-[#8CCBE6]">
                   {{ activeMeasurement ? activeMeasurement.formatted.km : formatDistance(liveMeasureLength).km }}
                 </span>
                 <span class="text-[11px] font-mono text-white/70 truncate">
@@ -1874,7 +1874,7 @@
               <template v-if="activeDrawType === 'Measure'">
                 <button
                   @click="finishMeasure"
-                  class="flex-1 py-1 rounded-[7px] bg-[#2DD4BF] text-[#051B1A] font-semibold text-[11.5px] cursor-pointer"
+                  class="flex-1 py-1 rounded-[7px] bg-[#8CCBE6] text-[#0F1417] font-semibold text-[11.5px] cursor-pointer"
                 >
                   Finish Line
                 </button>
@@ -1888,7 +1888,7 @@
               <template v-else>
                 <button
                   @click="startMeasure"
-                  class="flex-1 py-1 rounded-[7px] bg-[#2DD4BF] text-[#051B1A] font-semibold text-[11.5px] cursor-pointer"
+                  class="flex-1 py-1 rounded-[7px] bg-[#8CCBE6] text-[#0F1417] font-semibold text-[11.5px] cursor-pointer"
                 >
                   Measure New
                 </button>
@@ -1916,7 +1916,7 @@
         >
           <div class="flex items-center justify-between pb-1 border-b border-white/12">
             <div class="flex items-center space-x-2 font-semibold text-white text-[12.5px] min-w-0">
-              <span class="w-2 h-2 rounded-full bg-[#2DD4BF] shrink-0"></span>
+              <span class="w-2 h-2 rounded-full bg-[#8CCBE6] shrink-0"></span>
               <span class="truncate">Point Telemetry &amp; Weather</span>
             </div>
             <div class="flex items-center space-x-1 shrink-0">
@@ -1959,7 +1959,7 @@
 
           <!-- Collapsed Summary Row -->
           <div v-if="isWeatherHudCollapsed" class="flex items-center justify-between text-[11px] font-mono">
-            <span class="text-[#2DD4BF] truncate">{{ clickedWeatherCoordText }}</span>
+            <span class="text-[#8CCBE6] truncate">{{ clickedWeatherCoordText }}</span>
             <span v-if="harvestStore.liveWeather" class="text-white font-semibold shrink-0 ml-2">
               {{ harvestStore.liveWeather.temperature_c }}&deg;C &middot; {{ Math.round(harvestStore.liveWeather.elevation_m ?? 0) }}m
             </span>
@@ -1969,7 +1969,7 @@
             <!-- Lat / Long Coordinates Row -->
             <div class="px-2 py-1 bg-black/30 rounded-[6px] border border-white/10 flex items-center justify-between text-[11px] font-mono">
               <span class="text-white/55">Lat / Long</span>
-              <span class="text-[#2DD4BF] font-semibold">{{ clickedWeatherCoordText }}</span>
+              <span class="text-[#8CCBE6] font-semibold">{{ clickedWeatherCoordText }}</span>
             </div>
 
             <div
@@ -1998,7 +1998,7 @@
                 </div>
                 <div class="px-1.5 py-1 bg-black/25 rounded-[6px] border border-white/10">
                   <div class="text-white/50 text-[10px] leading-tight">Altitude</div>
-                  <div class="font-semibold font-mono text-[#2DD4BF]">{{ Math.round(harvestStore.liveWeather.elevation_m ?? 0).toLocaleString() }} m</div>
+                  <div class="font-semibold font-mono text-[#8CCBE6]">{{ Math.round(harvestStore.liveWeather.elevation_m ?? 0).toLocaleString() }} m</div>
                 </div>
                 <div class="px-1.5 py-1 bg-black/25 rounded-[6px] border border-white/10">
                   <div class="text-white/50 text-[10px] leading-tight">Cloud</div>
@@ -2016,7 +2016,7 @@
 
               <div class="px-2 py-1 rounded-[6px] border border-white/10 bg-black/25 text-[11px] space-y-0.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="font-semibold font-mono text-[#2DD4BF] whitespace-nowrap shrink-0">
+                  <span class="font-semibold font-mono text-[#8CCBE6] whitespace-nowrap shrink-0">
                     Optical: {{ harvestStore.liveWeather.optical_viability }}
                   </span>
                   <span class="text-[10px] font-mono text-white/65 truncate">
@@ -2165,7 +2165,7 @@ watch(placeSearchQuery, (q) => {
           lon,
           zoom: 10,
           tag: 'Coordinates',
-          swatch: '#2dd4bf',
+          swatch: '#8CCBE6',
         },
       ]
       return
@@ -2185,7 +2185,7 @@ watch(placeSearchQuery, (q) => {
             lon: parseFloat(d.lon),
             zoom: 9,
             tag: d.type || 'Place',
-            swatch: '#2dd4bf',
+            swatch: '#8CCBE6',
           }))
         }
       }
@@ -2689,7 +2689,7 @@ function hexToRgba(hex: string, alpha: number): string {
 }
 
 function buildGradientCss(stops: LayerLegendStop[]): string {
-  if (!stops || stops.length === 0) return 'linear-gradient(to right, #1e3a8a, #2dd4bf)'
+  if (!stops || stops.length === 0) return 'linear-gradient(to right, #1e3a8a, #8CCBE6)'
   if (stops.length === 1) return stops[0].color
   return `linear-gradient(to right, ${stops.map((s) => s.color).join(', ')})`
 }
@@ -2933,7 +2933,7 @@ function syncGeoServerCoverageFeatures() {
 }
 
 function getAoiStyle(): Style {
-  const c = harvestStore.layerLegends.aoi.color || '#2DD4BF'
+  const c = harvestStore.layerLegends.aoi.color || '#8CCBE6'
   return new Style({
     stroke: new Stroke({ color: c, width: 2.5 }),
     fill: new Fill({ color: hexToRgba(c, 0.16) }),
@@ -2949,7 +2949,7 @@ function getSceneNormalStyle(): Style {
 }
 
 function getSceneSelectedStyle(): Style {
-  const c = harvestStore.layerLegends.selectedScenes.color || '#2DD4BF'
+  const c = harvestStore.layerLegends.selectedScenes.color || '#8CCBE6'
   return new Style({
     stroke: new Stroke({ color: c, width: 2.5 }),
     fill: new Fill({ color: hexToRgba(c, 0.22) }),
@@ -3137,7 +3137,7 @@ onMounted(() => {
     style: new Style({
       image: new CircleStyle({
         radius: 6,
-        fill: new Fill({ color: '#E5AF35' }),
+        fill: new Fill({ color: '#D9A14A' }),
         stroke: new Stroke({ color: '#ffffff', width: 2 }),
       }),
     }),
@@ -3506,7 +3506,7 @@ function getMeasureStyles(feature: any) {
     }),
     new Style({
       stroke: new Stroke({
-        color: '#E5AF35',
+        color: '#D9A14A',
         width: 3.5,
         lineDash: [8, 6],
       }),
@@ -3530,7 +3530,7 @@ function getMeasureStyles(feature: any) {
         image: new CircleStyle({
           radius: isStart || isEnd ? 6.5 : 4.5,
           fill: new Fill({
-            color: isStart ? '#10b981' : isEnd ? '#ef4444' : '#E5AF35',
+            color: isStart ? '#10b981' : isEnd ? '#ef4444' : '#D9A14A',
           }),
           stroke: new Stroke({
             color: '#ffffff',
@@ -3585,7 +3585,7 @@ function startMeasure() {
           }),
           new Style({
             stroke: new Stroke({
-              color: '#E5AF35',
+              color: '#D9A14A',
               width: 3,
               lineDash: [6, 6],
             }),
@@ -3605,7 +3605,7 @@ function startMeasure() {
               geometry: new Point(c),
               image: new CircleStyle({
                 radius: i === 0 ? 6 : 4,
-                fill: new Fill({ color: i === 0 ? '#10b981' : '#E5AF35' }),
+                fill: new Fill({ color: i === 0 ? '#10b981' : '#D9A14A' }),
                 stroke: new Stroke({ color: '#ffffff', width: 2 }),
               }),
             })
@@ -3617,7 +3617,7 @@ function startMeasure() {
         return new Style({
           image: new CircleStyle({
             radius: 6,
-            fill: new Fill({ color: '#E5AF35' }),
+            fill: new Fill({ color: '#D9A14A' }),
             stroke: new Stroke({ color: '#ffffff', width: 2 }),
           }),
         })
